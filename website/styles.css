@@ -221,7 +221,7 @@ footer .bar a:not(.brand) {font-size:14px; font-weight:500}
   .feedback p span {display:inline}
   .bar {font-size:14px; gap:22px}
   .bar .brand {font-size:20px; gap:7px}
-  nav,.outlinks {gap:16px}
+  nav,.outlinks {gap:14px}
   .github {padding:8px 10px}
   .pair {grid-template-columns:100%; gap:34px}
   .hero:after {inset:30% 0 0; mask-image:linear-gradient(transparent,#000 50%)}
@@ -300,6 +300,10 @@ footer .bar a:not(.brand) {font-size:14px; font-weight:500}
   code {font-size:13px}
   .terminal>div {padding:0 16px}
   .contract div {grid-template-columns:1fr; gap:5px; padding:15px 0}
+}
+@media (max-width:440px) {
+  .outlinks {gap:12px}
+  .outlinks a:not(.github) svg {display:none}
 }
 @media (max-width:374px) {
   #python {padding-inline:6px}

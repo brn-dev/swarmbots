@@ -76,7 +76,7 @@ def row(request: pytest.FixtureRequest, policy_row: PolicyRow) -> dict[str, Any]
 def test_gallery_resolves_local_or_published_reading_guide(tmp_path: Path, policy_row: PolicyRow) -> None:
     diagram = build_diagram(policy_row("tmasac", DEFAULT_MODEL_SCALE))
     write_gallery([diagram], tmp_path)
-    assert 'href="https://github.com/brn-dev/swarmbots/blob/main/docs/policy_parameters/diagrams/README.md"' in (
+    assert 'href="https://docs.swarmbots.dev/policy-parameters/diagrams/"' in (
         tmp_path / "index.html"
     ).read_text(encoding="utf-8")
     (tmp_path / "README.md").write_text("Local guide", encoding="utf-8")

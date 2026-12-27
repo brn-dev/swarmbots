@@ -200,7 +200,7 @@ def allocation_doc_link(output_dir: Path, guide_path: Path) -> str:
             return os.path.relpath(guide_path.resolve(), output_dir.resolve()).replace("\\", "/")
         except ValueError:
             pass
-    return "https://github.com/brn-dev/swarmbots/blob/main/docs/policy_parameters/model_scale.md"
+    return "https://docs.swarmbots.dev/policy-parameters/model-scale/"
 
 
 def render_report(report: dict[str, Any], *, allocation_doc: str = "model_scale.md") -> str:

@@ -1306,7 +1306,7 @@ const entries=DATA;const variant=document.getElementById('variant'),scale=docume
 </script></html>"""
     guide = (
         "README.md" if (output / "README.md").is_file()
-        else "https://github.com/brn-dev/swarmbots/blob/main/docs/policy_parameters/diagrams/README.md"
+        else "https://docs.swarmbots.dev/policy-parameters/diagrams/"
     )
     page = page.replace("GUIDE_URL", html.escape(guide, quote=True))
     page = page.replace("VARIANTS", options(variants)).replace("SCALES", options(scales)).replace("DATA", data)

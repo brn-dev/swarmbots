@@ -181,10 +181,10 @@ function setupChart() {
   new ResizeObserver(render).observe(chart);
 }
 
-const resultsUrl = "https://brn-dev.github.io/swarmbots-results/";
+const resultsOrigin = "https://results.swarmbots.dev";
 
 async function setupPairs() {
-  const response = await fetch(resultsUrl + "transfer.json");
+  const response = await fetch(resultsOrigin + "/transfer.json");
   if (!response.ok) return;
   const study = await response.json();
   const tasks = ["SwarmBots-POWallMedium-v0", "SwarmBots-FindOpening-v0"];
@@ -226,14 +226,14 @@ async function setupPairs() {
 
 async function setupTimeline() {
   const date = new Intl.DateTimeFormat("en-GB", {day:"numeric", month:"short", year:"numeric", timeZone:"UTC"});
-  const response = await fetch(resultsUrl + "timeline.json");
+  const response = await fetch(resultsOrigin + "/timeline.json");
   if (!response.ok) return;
   const feed = await response.json();
   if (feed.version !== 1) return;
   const events = feed.events.filter(item => item.featured).slice(0, 3);
   for (const item of events) {
     const url = new URL(item.url);
-    if (!["https://github.com", "https://brn-dev.github.io"].includes(url.origin)) continue;
+    if (!["https://github.com", resultsOrigin].includes(url.origin)) continue;
     const entry = document.createElement("li");
     entry.innerHTML = '<a><time></time><small></small><div><h3></h3><p></p></div><svg><use href="#external"/></svg></a>';
     entry.querySelector("a").href = url.href;

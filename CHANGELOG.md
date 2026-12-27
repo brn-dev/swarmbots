@@ -2,8 +2,9 @@
 
 ## Unreleased
 
+- The [project homepage](https://swarmbots.dev/), [documentation](https://docs.swarmbots.dev/) and [experiment results](https://results.swarmbots.dev/) are now available under `swarmbots.dev`.
 - The homepage invites researchers to suggest tasks, capabilities and evaluation protocols in [GitHub Discussions](https://github.com/brn-dev/swarmbots/discussions).
-- The [homepage](https://brn-dev.github.io/swarmbots/) groups the video examples by swarm size. Training used four and five robots. The recordings with two, six, eight and ten robots show zero-shot generalization.
+- The [homepage](https://swarmbots.dev/) groups the video examples by swarm size. Training used four and five robots. The recordings with two, six, eight and ten robots show zero-shot generalization.
 
 ## 0.1.0a5 - 2026-12-20
 
@@ -23,8 +24,8 @@
 
 ### Website and research resources
 
-- The [SwarmBots website](https://brn-dev.github.io/swarmbots/) introduces the cooperative tasks and Python interface with videos and a runnable CPU example. The [policy studies section](https://brn-dev.github.io/swarmbots/#studies) reports TMASAC results across swarm sizes and action modes and links to the [Mini eval results](https://brn-dev.github.io/swarmbots-results/#mini).
-- Move the source repository to [brn-dev/swarmbots](https://github.com/brn-dev/swarmbots) and the [policy diagram viewer](https://brn-dev.github.io/swarmbots/policy-diagrams/) to the corresponding GitHub Pages site. Package and citation metadata now link to the [project homepage](https://brn-dev.github.io/swarmbots/).
+- The [SwarmBots website](https://swarmbots.dev/) introduces the cooperative tasks and Python interface with videos and a runnable CPU example. The [policy studies section](https://swarmbots.dev/#studies) reports TMASAC results across swarm sizes and action modes and links to the [Mini eval results](https://results.swarmbots.dev/#mini).
+- Move the source repository to [brn-dev/swarmbots](https://github.com/brn-dev/swarmbots) and the [policy diagram viewer](https://swarmbots.dev/policy-diagrams/) to the corresponding GitHub Pages site. Package and citation metadata now link to the [project homepage](https://swarmbots.dev/).
 
 ## 0.1.0a4 - 2026-12-09
 
@@ -52,7 +53,7 @@
 
 - Add standalone PyTorch PPO training and train/evaluate/record examples for included baselines and recurrent TD3. Preset examples default to ten million transitions and 1,024 parallel worlds, with separate output directories per run.
 - Expand training metadata with resolved settings, scheduler/controller configuration, and source provenance. Add saved-checkpoint five-seed reporting and continuation examples.
-- Add compressed-log plotting, training-seed comparisons, configurable logging profiles, and installed policy-inspection and diagram tools. An [online architecture viewer](https://brn-dev.github.io/swarmbots/policy-diagrams/) shows the current baseline layouts.
+- Add compressed-log plotting, training-seed comparisons, configurable logging profiles, and installed policy-inspection and diagram tools. An [online architecture viewer](https://swarmbots.dev/policy-diagrams/) shows the current baseline layouts.
 - Make seeded stochastic evaluation and recording reproducible, preserve training normalization and exploration state, and support actors and simulators on different devices. Use the [evaluation protocol](docs/benchmark_protocol.md) for comparable results.
 - Refocus documentation on benchmark capabilities and research workflows, with detailed task and model references separate from introductory guides.
 

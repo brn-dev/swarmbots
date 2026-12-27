@@ -1,6 +1,6 @@
 # Policy parameter sizing
 
-The [fixed layouts and allocation rules](model_scale.md) define model sizes; the [online diagram viewer](https://brn-dev.github.io/swarmbots/policy-diagrams/) and [diagram guide](diagrams/README.md) explain the generated architectures. The viewer requires no local installation or generated data. The commands below are [installed tools](../tools.md), with output paths relative to the repository root.
+The [fixed layouts and allocation rules](model_scale.md) define model sizes; the [online diagram viewer](https://swarmbots.dev/policy-diagrams/) and [diagram guide](diagrams/README.md) explain the generated architectures. The viewer requires no local installation or generated data. The commands below are [installed tools](../tools.md), with output paths relative to the repository root.
 
 Parameter counts and layer dimensions are measured from the selected policies. Use the same task, model scale, and overrides when comparing methods: observation and action dimensions affect the counts.
 

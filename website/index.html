@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SwarmBots — Continuous control benchmark for multi-agent reinforcement learning</title>
   <meta name="description" content="SwarmBots is a GPU-accelerated continuous control benchmark for multi-agent reinforcement learning. Agents control modular robots that can connect to one another.">
-  <link rel="canonical" href="https://brn-dev.github.io/swarmbots/">
-  <meta property="og:image" content="https://brn-dev.github.io/swarmbots/media/wall-4.webp">
+  <link rel="canonical" href="https://swarmbots.dev/">
+  <meta property="og:image" content="https://swarmbots.dev/media/wall-4.webp">
   <link rel="icon" href="swarmbots.svg" type="image/svg+xml">
   <link rel="stylesheet" href="styles.css">
   <script src="site.js" defer></script>
@@ -30,7 +30,8 @@
         <a href="#timeline">Timeline</a>
       </nav>
       <div class="outlinks">
-        <a href="https://brn-dev.github.io/swarmbots-results/">Results <svg><use href="#external"/></svg></a>
+        <a href="https://docs.swarmbots.dev/">Docs <svg><use href="#external"/></svg></a>
+        <a href="https://results.swarmbots.dev/">Results <svg><use href="#external"/></svg></a>
         <a class="github" href="https://github.com/brn-dev/swarmbots">
           <svg viewBox="0 0 24 24" fill="currentColor" stroke="none" aria-hidden="true"><path d="M12 .5a12 12 0 0 0-3.8 23.4c.6.1.82-.26.82-.58v-2.25c-3.34.72-4.04-1.42-4.04-1.42-.55-1.4-1.34-1.77-1.34-1.77-1.09-.75.08-.73.08-.73 1.21.08 1.85 1.24 1.85 1.24 1.07 1.85 2.81 1.31 3.5 1 .11-.78.42-1.31.76-1.61-2.66-.31-5.47-1.34-5.47-5.96 0-1.32.47-2.39 1.24-3.24-.13-.3-.54-1.53.12-3.19 0 0 1.01-.32 3.3 1.24a11.5 11.5 0 0 1 6 0c2.29-1.56 3.3-1.24 3.3-1.24.66 1.66.25 2.89.12 3.19a4.67 4.67 0 0 1 1.24 3.24c0 4.63-2.82 5.65-5.5 5.95.44.38.82 1.11.82 2.24v3.31c0 .32.22.69.83.58A12 12 0 0 0 12 .5Z"/></svg>GitHub
         </a>
@@ -53,7 +54,7 @@
           <p class="lead">SwarmBots is a GPU-accelerated continuous control benchmark for multi-agent reinforcement learning. Each agent controls the movement and physical connections of one simulated modular robot.</p>
           <div class="actions">
             <a class="primary" href="#start">Installation <svg><use href="#down"/></svg></a>
-            <a href="https://github.com/brn-dev/swarmbots/tree/main/docs">Documentation <svg><use href="#external"/></svg></a>
+            <a href="https://docs.swarmbots.dev/">Documentation <svg><use href="#external"/></svg></a>
           </div>
         </div>
         <figure id="demo" aria-label="Selected simulations">
@@ -100,7 +101,7 @@
         <p class="label">Benchmark</p>
         <div class="heading">
           <h2>Cooperative tasks</h2>
-          <a class="textlink" href="https://github.com/brn-dev/swarmbots/blob/main/docs/scenarios.md">Tasks and variants <svg><use href="#external"/></svg></a>
+          <a class="textlink" href="https://docs.swarmbots.dev/scenarios/">Tasks and variants <svg><use href="#external"/></svg></a>
         </div>
         <p class="blurb">All tasks use the same robot model, with four articulated limbs and a connector at each tip. The fixed-wall task has three difficulty levels, with wall heights of 20, 30 and 40 cm.</p>
         <div class="illustrations">
@@ -171,8 +172,8 @@
         <p>SwarmBots runs parallel simulations in MuJoCo Warp. The Python interface follows Gymnasium’s vector environment conventions and exchanges batched PyTorch tensors with the controller.</p>
         <p>The environment and evaluator can be used independently of the included learning algorithms.</p>
         <div class="actions">
-          <a href="https://github.com/brn-dev/swarmbots/blob/main/docs/api.md">Python API <svg><use href="#external"/></svg></a>
-          <a href="https://github.com/brn-dev/swarmbots/blob/main/docs/benchmark_protocol.md">Benchmark protocol <svg><use href="#external"/></svg></a>
+          <a href="https://docs.swarmbots.dev/api/">Python API <svg><use href="#external"/></svg></a>
+          <a href="https://docs.swarmbots.dev/benchmark-protocol/">Benchmark protocol <svg><use href="#external"/></svg></a>
         </div>
       </div>
       <dl class="contract">
@@ -202,8 +203,8 @@
           <p>The terminal commands install SwarmBots from source with <a href="https://docs.astral.sh/uv/">uv</a> and run two WallEasy environments on the CPU. Python 3.11 or newer is required.</p>
           <p>The Python example applies zero actions for one control step. Larger batches can run on an NVIDIA GPU with CUDA.</p>
           <div class="actions">
-            <a href="https://github.com/brn-dev/swarmbots/blob/main/docs/api.md#create-and-step-an-environment">API examples <svg><use href="#external"/></svg></a>
-            <a href="https://github.com/brn-dev/swarmbots/blob/main/docs/gpu_setup.md">GPU setup <svg><use href="#external"/></svg></a>
+            <a href="https://docs.swarmbots.dev/api/#create-and-step-an-environment">API examples <svg><use href="#external"/></svg></a>
+            <a href="https://docs.swarmbots.dev/gpu-setup/">GPU setup <svg><use href="#external"/></svg></a>
             <a href="https://pypi.org/project/swarmbots/">PyPI <svg><use href="#external"/></svg></a>
           </div>
         </div>
@@ -251,7 +252,7 @@ finally:
         <p class="label">Policy evaluation</p>
         <div class="heading">
           <h2>Studies with TMASAC</h2>
-          <a class="textlink" href="https://brn-dev.github.io/swarmbots-results/">All results <svg><use href="#external"/></svg></a>
+          <a class="textlink" href="https://results.swarmbots.dev/">All results <svg><use href="#external"/></svg></a>
         </div>
         <p class="blurb">The standard benchmark evaluates swarms of four or five robots. The TMASAC policies in these studies could process observations from a variable number of robots. This allowed evaluation on swarms of two to ten robots without further training.</p>
       </div>
@@ -308,7 +309,7 @@ finally:
           <h3>Action selection</h3>
           <p>The follow-up study used six TMASAC policies with sLSTM memory from the mini evaluation, three per task. Each policy was evaluated with deterministic and stochastic actions from the same initial configurations.</p>
           <p>On FindOpening with ten robots, mean success was 89.39% with deterministic actions and 92.71% with sampled actions. Across 512 pairs per policy, the net differences in successful episodes (sampled minus deterministic) were 0, +7 and +44 for training seeds 42, 43 and 44, respectively.</p>
-          <a class="textlink" href="https://brn-dev.github.io/swarmbots-results/#transfer">Results by training seed <svg><use href="#external"/></svg></a>
+          <a class="textlink" href="https://results.swarmbots.dev/#transfer">Results by training seed <svg><use href="#external"/></svg></a>
         </div>
         <div id="pairs" hidden>
           <div class="pair-controls">
@@ -327,17 +328,17 @@ finally:
       <div class="wrap resources">
         <a href="https://dominikbaron.eu/thesis/MSc%20Thesis.pdf">Master’s thesis <svg><use href="#external"/></svg></a>
         <a href="policy-diagrams/">Policy diagrams <svg><use href="#arrow"/></svg></a>
-        <a href="https://brn-dev.github.io/swarmbots-results/#mini">Mini eval results <svg><use href="#external"/></svg></a>
+        <a href="https://results.swarmbots.dev/#mini">Mini eval results <svg><use href="#external"/></svg></a>
       </div>
     </section>
     <section class="wrap" id="timeline">
       <p class="label">Timeline</p>
       <div class="heading">
         <h2>Recent studies and releases</h2>
-        <a class="textlink" href="https://brn-dev.github.io/swarmbots-results/#timeline">Full timeline <svg><use href="#external"/></svg></a>
+        <a class="textlink" href="https://results.swarmbots.dev/#timeline">Full timeline <svg><use href="#external"/></svg></a>
       </div>
       <ol id="news"></ol>
-      <p id="fallback">The <a href="https://brn-dev.github.io/swarmbots-results/#timeline">project timeline</a> lists releases, experiments and changes that affect comparisons.</p>
+      <p id="fallback">The <a href="https://results.swarmbots.dev/#timeline">project timeline</a> lists releases, experiments and changes that affect comparisons.</p>
     </section>
   </main>
   <footer>

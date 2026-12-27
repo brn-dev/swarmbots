@@ -4,6 +4,8 @@ Start here before changing several files. Keep durable navigation and costly got
 
 ## Documentation boundaries
 
+The public guides at `docs.swarmbots.dev` are built by `brn-dev/swarmbots-docs` from this repository's `docs/`, README install and quick-start sections, and `examples/README.md`. Add new guides to `GROUPS` in the docs builder. Its build validates linked sections. Preserve public anchors when renaming headings or update the referring sites at the same time.
+
 The public audience is researchers considering or using the SwarmBots benchmark. Lead with research goals, capabilities, tasks, and practical use: installation, custom-learner integration, baseline training, evaluation, recording, and analysis. The benchmark is the primary product; the RL suite is an optional starting point and comparison tool.
 
 Keep scientific details that affect experimental interpretation public: observation/action contracts, information boundaries, reward and success definitions, evaluation populations, method adaptations, and comparison limits. Focused guides in `docs/` hold the detailed API and model references.
