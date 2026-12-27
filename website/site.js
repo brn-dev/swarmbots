@@ -150,7 +150,7 @@ function setupChart() {
     svg.replaceChildren();
     samples.forEach((row, i) => {
       const start = x(i) - step / 2;
-      if (row.trained) shape("rect", { x: start, y: 7, width: step, height: bottom - 7, fill: "#e9efec" });
+      if (row.trained) shape("rect", { x: start, y: 7, width: step, height: bottom - 7, fill: "var(--training-band)" });
       shape("text", {x: x(i), y: bottom + 22, "text-anchor": "middle"}, row.units);
       const button = buttons[i];
       button.dataset.x = x(i);
