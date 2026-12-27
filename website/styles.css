@@ -2,7 +2,9 @@
   --ink:#142e31;
   --text:#42585b;
   --cyan:#10b3aa;
+  --on-cyan:#0e292b;
   --teal:#006e6a;
+  --teal-dark:#005e5b;
   --tint:#dff7f5;
   --copper:#ac4822;
   --line:#d3e2e1;
@@ -20,6 +22,7 @@ body,h1,h2,h3,h4,p,figure,ol,pre,dl,dd {margin:0}
 ::selection {background:#abeee9; color:#152d32}
 :focus-visible {outline:3px solid var(--teal); outline-offset:3px}
 a {color:var(--teal); text-underline-offset:.2em}
+:where(.feedback,.tint) .textlink {color:var(--teal-dark)}
 button,summary {font:inherit; color:inherit; cursor:pointer}
 button {border:0; background:none; padding:0}
 a,button {touch-action:manipulation}
@@ -83,8 +86,8 @@ h3,h4 {font-size:22px; letter-spacing:-.035em}
 .actions,.resources {gap:clamp(20px,2.1vw,32px); flex-wrap:wrap}
 .actions {margin-top:34px}
 .actions,.resources,.textlink {font-size:16px}
-.actions a.primary {background:var(--cyan); color:var(--ink); padding:14px 22px; gap:18px; border-radius:7px}
-.actions a.primary:hover {background:#3acac1; color:var(--ink)}
+.actions a.primary {background:var(--cyan); color:var(--on-cyan); padding:14px 22px; gap:18px; border-radius:7px}
+.actions a.primary:hover {background:#3acac1; color:var(--on-cyan)}
 .panel,#plot {border-radius:14px; background:white; border:1px solid var(--line)}
 .panel {box-shadow:0 10px 24px #153d3712,0 1px 5px #153d3708}
 .toolbar,figcaption,.plot-title,.heading,.terminal>div {justify-content:space-between}
@@ -99,7 +102,7 @@ h3,h4 {font-size:22px; letter-spacing:-.035em}
 #counts button:focus-visible {outline-offset:0; outline-width:2px}
 :is(#counts,#robots) button {height:32px; width:32px; border-radius:6px; font-weight:600}
 :is(#counts,#robots) button:hover {background:var(--soft)}
-:is(#counts,#robots) button[aria-pressed=true] {color:var(--ink); background:var(--cyan)}
+:is(#counts,#robots) button[aria-pressed=true] {color:var(--on-cyan); background:var(--cyan)}
 #tasks button:hover,#examples button:hover {color:var(--copper)}
 .screen {position:relative; background:#344f68; overflow:hidden; border-radius:0 0 13px 13px}
 .toolbar[hidden]+.screen {border-radius:13px}
@@ -138,7 +141,7 @@ figcaption > span {flex:1 1 330px; container-type:inline-size}
 .opening {color:var(--copper)}
 #readout b {font-size:1.17em; letter-spacing:-.025em}
 #protocol {border-top:1px solid #ccd9d5; margin-top:42px}
-summary {font-size:15px; font-weight:600; color:var(--teal); padding-top:20px}
+summary {font-size:15px; font-weight:600; color:var(--teal-dark); padding-top:20px}
 summary:hover {color:var(--copper)}
 #protocol .pair {align-items:start; padding-top:28px; font-size:15px}
 #protocol h4 {margin-bottom:14px}
