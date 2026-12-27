@@ -2,7 +2,8 @@
   --ink:#142e31;
   --text:#42585b;
   --cyan:#10b3aa;
-  --on-cyan:#0e292b;
+  --cyan-fill:#00827c;
+  --on-cyan:#fff;
   --teal:#006e6a;
   --teal-dark:#005e5b;
   --tint:#dff7f5;
@@ -86,8 +87,8 @@ h3,h4 {font-size:22px; letter-spacing:-.035em}
 .actions,.resources {gap:clamp(20px,2.1vw,32px); flex-wrap:wrap}
 .actions {margin-top:34px}
 .actions,.resources,.textlink {font-size:16px}
-.actions a.primary {background:var(--cyan); color:var(--on-cyan); padding:14px 22px; gap:18px; border-radius:7px}
-.actions a.primary:hover {background:#3acac1; color:var(--on-cyan)}
+.actions a.primary {background:var(--cyan-fill); color:var(--on-cyan); padding:14px 22px; gap:18px; border-radius:7px}
+.actions a.primary:hover {background:var(--teal); color:var(--on-cyan)}
 .panel,#plot {border-radius:14px; background:white; border:1px solid var(--line)}
 .panel {box-shadow:0 10px 24px #153d3712,0 1px 5px #153d3708}
 .toolbar,figcaption,.plot-title,.heading,.terminal>div {justify-content:space-between}
@@ -102,7 +103,7 @@ h3,h4 {font-size:22px; letter-spacing:-.035em}
 #counts button:focus-visible {outline-offset:0; outline-width:2px}
 :is(#counts,#robots) button {height:32px; width:32px; border-radius:6px; font-weight:600}
 :is(#counts,#robots) button:hover {background:var(--soft)}
-:is(#counts,#robots) button[aria-pressed=true] {color:var(--on-cyan); background:var(--cyan)}
+:is(#counts,#robots) button[aria-pressed=true] {color:var(--on-cyan); background:var(--cyan-fill)}
 #tasks button:hover,#examples button:hover {color:var(--copper)}
 .screen {position:relative; background:#344f68; overflow:hidden; border-radius:0 0 13px 13px}
 .toolbar[hidden]+.screen {border-radius:13px}
