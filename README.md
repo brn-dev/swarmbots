@@ -1,6 +1,6 @@
 # SwarmBots
 
-[Project website](https://swarmbots.dev/) · [Documentation](https://docs.swarmbots.dev/) · [Experiment results](https://results.swarmbots.dev/) · [Policy diagrams](https://swarmbots.dev/policy-diagrams/)
+[Project website](https://swarmbots.dev/) · [Documentation](https://docs.swarmbots.dev/) · [Experiment results](https://results.swarmbots.dev/) · [Policy diagrams](https://docs.swarmbots.dev/methods/?variant=tmasac#layers)
 
 SwarmBots is a **GPU-vectorized multi-agent reinforcement-learning benchmark for simulated self-assembling modular robots**. Policies control movement and physical connections: identical robots can move independently, join into load-bearing structures, and separate again during an episode.
 
@@ -162,7 +162,7 @@ Configure evaluation mode, deterministic actions, and frozen normalization befor
 
 ## Documentation and support
 
-The [documentation guide](https://docs.swarmbots.dev/) links setup, training, custom-policy integration, evaluation, recording, and plotting workflows. The [online diagram viewer](https://swarmbots.dev/policy-diagrams/) shows model architectures without a local installation. [Command-line tools](https://docs.swarmbots.dev/tools/) also inspect policy sizes and generate architecture diagrams.
+The [documentation](https://docs.swarmbots.dev/) covers setup, training, custom policies, evaluation, recording, and plotting. The [methods guide](https://docs.swarmbots.dev/methods/?variant=tmasac#layers) pairs architecture diagrams with layer dimensions and parameter counts for each model size. [Command-line tools](https://docs.swarmbots.dev/tools/) also inspect policy sizes and generate diagrams locally.
 
 [GitHub issues](https://github.com/brn-dev/swarmbots/issues) and email to Dominik Baron at [dominik.b4ron@gmail.com](mailto:dominik.b4ron@gmail.com) are the channels for bug reports and task-design feedback. Reports are most useful with the task ID, version or commit, command, seed, and observed behavior.
 

@@ -34,7 +34,7 @@ The environment and evaluator work independently of `swarmbots.learn`. The [stan
 
 The baseline suite includes PPO, MAPPO, MAT, SAC, DDPG, and TD3-based methods, with communication, recurrence, and auxiliary-prediction controls. The [learning guide](learning.md) explains their use and adaptations. The [experimental comparison reference](policy_parameters/model_scale.md#experimental-comparisons) identifies controlled pairs and differences that affect interpretation.
 
-The [online diagram viewer](https://swarmbots.dev/policy-diagrams/), [parameter inspection guide](policy_parameters/README.md), [fixed model layouts](policy_parameters/model_scale.md), and [diagram reading guide](policy_parameters/diagrams/README.md) explain the dimensions and parameter counts behind the training presets. The online viewer requires no installation or local diagram data.
+The [methods guide](https://docs.swarmbots.dev/methods/?variant=tmasac#layers) shows the architecture, layer dimensions, and parameter counts of each training preset. The [diagram reading guide](policy_parameters/diagrams/README.md) explains the notation. See [fixed model layouts](policy_parameters/model_scale.md) for sizing rules and [parameter inspection](policy_parameters/README.md) for local measurements.
 
 ## Version status and help
 

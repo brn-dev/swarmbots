@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Page not found · SwarmBots</title>
+<link rel="icon" href="/swarmbots.svg" type="image/svg+xml">
+<script>
+  // Direct bookmarks to diagram exports predate the move to the docs site.
+  if (/^\/policy-diagrams\/(?:diagrams\.json|[\d.]+M(?:-\d+L)?\/[a-z0-9_]+\.(?:svg|dot|mmd|md))$/.test(location.pathname)) {
+    location.replace("https://docs.swarmbots.dev" + location.pathname + location.search + location.hash);
+  }
+</script>
+<main style="max-width:38em;margin:12vh auto;padding:1rem;font:16px/1.6 'Segoe UI',sans-serif;color:#142e31">
+  <h1>Page not found</h1>
+  <p>Return to <a href="/" style="color:#006e6a">SwarmBots</a> or open the
+    <a href="https://docs.swarmbots.dev/methods/?variant=tmasac#layers" style="color:#006e6a">policy diagrams</a>.</p>
+</main>
+</html>

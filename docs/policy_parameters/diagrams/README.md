@@ -1,6 +1,6 @@
 # Policy architecture diagrams
 
-The [online diagram viewer](https://swarmbots.dev/policy-diagrams/) shows the current model architectures by variant and scale, including NOP controls and gated Deep Set presets. It runs in the browser without installing SwarmBots or downloading the repository. GitHub Pages hosts the generated gallery; its data and rendered files are excluded from Git and source packages.
+The [methods guide](https://docs.swarmbots.dev/methods/?variant=tmasac#layers) has two views for the selected preset. **Architecture** shows how information passes through the model. **Layers and parameters** shows layer dimensions and parameter counts for the selected model size on WallEasy. The detailed diagrams are available as SVG, Mermaid, and Graphviz files.
 
 The generator also produces a standalone, offline gallery at `docs/policy_parameters/diagrams/index.html`, organized by variant and scale. Each selected variant and scale has its own SVG diagram, Mermaid source (`.mmd`), Graphviz source (`.dot`), and Markdown page. `diagrams.json` stores the nodes, nested `content` (text or sub-component blocks), repetition counts, parameter subtotals, and dependencies for other renderers. Local generation and the online viewer use the same generator.
 
