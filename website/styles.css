@@ -312,6 +312,10 @@ footer .bar a:not(.brand) {font-size:14px; font-weight:500}
   .outlinks {gap:12px}
   .outlinks a:not(.github) svg {display:none}
 }
+@media (min-width:941px) and (max-width:1180px), (max-width:374px) {
+  .intro .actions {column-gap:14px}
+  .intro .actions a.primary {padding-inline:14px; gap:9px}
+}
 @media (max-width:374px) {
   #python {padding-inline:6px}
   #python code {font-size:12px}
@@ -322,6 +326,7 @@ footer .bar a:not(.brand) {font-size:14px; font-weight:500}
   .github svg {display:none}
   .bar .brand {font-size:18px}
   .actions {gap:14px}
+  .intro .actions a:not(.primary) svg {display:none}
   #readout span {display:block}
   #readout span:before {display:inline-block; margin-right:4px}
   #readout b {display:block}
