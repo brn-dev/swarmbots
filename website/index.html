@@ -40,8 +40,7 @@
   </header>
   <aside class="feedback" aria-label="Research feedback">
     <div class="wrap">
-      <p><strong>SwarmBots is under active development.</strong> Feedback from the research community is welcome.
-        <span>Which tasks, capabilities or evaluation protocols would make this benchmark more useful for your research?</span></p>
+      <p><strong>SwarmBots is under active development.</strong> Suggestions from researchers are welcome, particularly for new tasks, simulation features and evaluation protocols.</p>
       <a class="textlink" href="https://github.com/brn-dev/swarmbots/discussions">Share feedback <svg aria-hidden="true"><use href="#external"/></svg></a>
     </div>
   </aside>
@@ -51,7 +50,7 @@
         <div class="intro">
           <p class="label">Multi-agent continuous control benchmark</p>
           <h1 id="title">SwarmBots</h1>
-          <p class="lead">SwarmBots is a GPU-accelerated continuous control benchmark for multi-agent reinforcement learning. Each agent controls the movement and physical connections of one simulated modular robot.</p>
+          <p class="lead">SwarmBots is a GPU-accelerated continuous control benchmark for multi-agent reinforcement learning. Each agent controls how one simulated modular robot moves and connects to other robots.</p>
           <div class="actions">
             <a class="primary" href="https://results.swarmbots.dev/">View results <svg aria-hidden="true"><use href="#external"/></svg></a>
             <a href="#start">Installation <svg aria-hidden="true"><use href="#down"/></svg></a>
@@ -104,7 +103,7 @@
           <h2>Cooperative tasks</h2>
           <a class="textlink" href="https://docs.swarmbots.dev/scenarios/">Tasks and variants <svg><use href="#external"/></svg></a>
         </div>
-        <p class="blurb">All tasks use the same robot model, with four articulated limbs and a connector at each tip. The fixed-wall task has three difficulty levels, with wall heights of 20, 30 and 40 cm.</p>
+        <p class="blurb">All tasks use the same robot model. Each robot has four articulated limbs with a connector at each tip. During an episode, robots can join together to form load-bearing structures and separate again.</p>
         <div class="illustrations">
           <article>
             <svg viewBox="0 0 320 124" aria-hidden="true">
@@ -117,7 +116,7 @@
               <path class="motion" d="M181 18Q240 10 260 77"/>
             </svg>
             <h3>Walls and bridges</h3>
-            <p>Robots can pull one another over a wall or balance on a movable bridge. Every robot must reach the other side.</p>
+            <p>Robots can pull one another over a wall or balance on a movable bridge. Every robot must reach the other side. The fixed walls are 20, 30 or 40 cm high.</p>
           </article>
           <article>
             <svg viewBox="0 0 320 124" aria-hidden="true">
@@ -128,7 +127,7 @@
               <path class="motion" d="M140 92Q168 92 168 61V11"/>
             </svg>
             <h3>FindOpening</h3>
-            <p>The opening’s position varies between episodes and is hidden from the robots. The entire swarm must pass through the opening.</p>
+            <p>The swarm must find an opening in a wall and pass through it. The opening changes position between episodes, and the agents receive no direct observation of its location.</p>
           </article>
           <article>
             <svg viewBox="0 0 320 124" aria-hidden="true">
@@ -140,7 +139,7 @@
               <circle class="target" cx="277" cy="62" r="36"/>
             </svg>
             <h3>Payload transport</h3>
-            <p>The swarm pushes a payload to a target. Other variants require delivery of one payload to three successive targets or several payloads to their assigned targets.</p>
+            <p>The swarm pushes a payload to a target. In one variant, the robots must hold the payload at each of three targets in sequence. In another, each payload has its own target.</p>
           </article>
         </div>
         <svg class="icons" aria-hidden="true">
@@ -170,8 +169,8 @@
       <div>
         <p class="label">Simulation</p>
         <h2>Environment interface</h2>
-        <p>SwarmBots runs parallel simulations in MuJoCo Warp. The Python interface follows Gymnasium’s vector environment conventions and exchanges batched PyTorch tensors with the controller.</p>
-        <p>The environment and evaluator can be used independently of the included learning algorithms.</p>
+        <p>MuJoCo Warp runs multiple simulations in parallel. At each control step, the policy receives a batch of observations and returns a batch of actions. The environment represents both as dictionaries of PyTorch tensors.</p>
+        <p>The Python interface follows Gymnasium’s vector environment conventions. The same environment and evaluator support both the included learning algorithms and custom policies.</p>
         <div class="actions">
           <a href="https://docs.swarmbots.dev/api/">Python API <svg><use href="#external"/></svg></a>
           <a href="https://docs.swarmbots.dev/benchmark-protocol/">Benchmark protocol <svg><use href="#external"/></svg></a>
@@ -180,7 +179,7 @@
       <dl class="contract">
         <div>
           <dt>Initial state</dt>
-          <dd>By default, the benchmark samples one of 50 initial assemblies of four or five robots.</dd>
+          <dd>By default, each episode starts with one of 50 assemblies of four or five robots.</dd>
         </div>
         <div>
           <dt>Observations</dt>
@@ -188,11 +187,11 @@
         </div>
         <div>
           <dt>Actions</dt>
-          <dd>The controller moves eight hinges per robot and can request a connection or disconnection at each limb tip.</dd>
+          <dd>Each agent controls eight hinge joints and can request a connection or disconnection at each limb tip.</dd>
         </div>
         <div>
           <dt>Rewards</dt>
-          <dd>Each simulation returns a single reward for the team at every step. Rewards and success criteria depend on the task.</dd>
+          <dd>The team receives one reward per control step. Each task defines its own reward and success criteria.</dd>
         </div>
       </dl>
     </section>
@@ -201,8 +200,8 @@
         <div>
           <p class="label">Installation</p>
           <h2>First simulation</h2>
-          <p>The terminal commands install SwarmBots from source with <a href="https://docs.astral.sh/uv/">uv</a> and run two WallEasy environments on the CPU. Python 3.11 or newer is required.</p>
-          <p>The Python example applies zero actions for one control step. Larger batches can run on an NVIDIA GPU with CUDA.</p>
+          <p>SwarmBots requires Python 3.11 or later. The following commands use Git and <a href="https://docs.astral.sh/uv/">uv</a> to install SwarmBots from source, list the available tasks and run two WallEasy simulations on the CPU.</p>
+          <p>The Python example sets all actions to zero for one control step and prints the resulting rewards. Larger batches can run on an NVIDIA GPU with CUDA.</p>
           <div class="actions">
             <a href="https://docs.swarmbots.dev/api/#create-and-step-an-environment">API examples <svg><use href="#external"/></svg></a>
             <a href="https://docs.swarmbots.dev/gpu-setup/">GPU setup <svg><use href="#external"/></svg></a>
@@ -255,15 +254,15 @@ finally:
           <h2>Studies with TMASAC</h2>
           <a class="textlink" href="https://results.swarmbots.dev/">All results <svg><use href="#external"/></svg></a>
         </div>
-        <p class="blurb">The standard benchmark evaluates swarms of four or five robots. The TMASAC policies in these studies could process observations from a variable number of robots. This allowed evaluation on swarms of two to ten robots without further training.</p>
+        <p class="blurb">The standard benchmark uses swarms of four or five robots. Two studies tested whether policies trained at these sizes could control swarms of two to ten robots without further training. Both used TMASAC, a multi-agent soft actor-critic algorithm whose transformer can process observations from a variable number of robots.</p>
       </div>
       <article id="generalization" class="wrap">
         <div class="pair">
           <div>
             <p class="label">Master’s thesis · 2026</p>
             <h3>Zero-shot generalization</h3>
-            <p>Training used four or five robots. Evaluation used a separate set of initial configurations. The policies were feedforward for the partially observable wall task (PO Wall) and used sLSTM memory for FindOpening.</p>
-            <p>Mean success rates exceeded 90% on both tasks for swarm sizes of two to eight robots. With ten robots, the rates were 74.84% for PO Wall and 86.78% for FindOpening.</p>
+            <p>The thesis evaluated feedforward policies on the partially observable wall task (PO Wall) and recurrent policies with sLSTM memory on FindOpening.</p>
+            <p>Mean success rates exceeded 90% on both tasks for every swarm size from two to eight robots. With ten robots, the rates fell to 74.84% on PO Wall and 86.78% on FindOpening.</p>
             <a class="textlink" href="https://dominikbaron.eu/thesis/MSc%20Thesis.pdf#page=63">Thesis, section 5.3 <svg><use href="#external"/></svg></a>
           </div>
           <figure id="plot" aria-label="Thesis results by swarm size" hidden>
@@ -281,9 +280,10 @@ finally:
           <div class="pair">
             <div>
               <h4>Initial configurations and checkpoints</h4>
-              <p>The study used 15 final checkpoints from policies trained for 100 million steps. Each checkpoint was evaluated in 512 episodes with deterministic actions at each of nine swarm sizes, for a total of 69,120 episodes. The initial connections between robots were generated from 50 seeds excluded from training.</p>
-              <p>The PO Wall evaluation used five feedforward TMASAC checkpoints. In this task, the policy receives no direct observation of the wall’s position. The FindOpening evaluation used ten TMASAC checkpoints with sLSTM memory. The table reports the mean and population standard deviation of success rates across checkpoints.</p>
-              <p>The videos depict individual episodes. The five-robot wall demonstration uses a separate checkpoint trained for 150 million steps.</p>
+              <p>The study evaluated the final checkpoints of 15 TMASAC policies, each trained for 100 million steps. Five policies were trained on PO Wall, where agents cannot observe the wall’s position directly, and ten on FindOpening.</p>
+              <p>Each policy ran for 512 episodes with deterministic actions at each of nine swarm sizes. This yielded 69,120 episodes in total. The 50 seeds used to generate the initial connections between robots were excluded from training.</p>
+              <p>For each task and swarm size, the table reports the mean and population standard deviation of success rates across policies.</p>
+              <p>The videos show individual episodes. The five-robot wall video uses a separate checkpoint trained for 150 million steps.</p>
               <a class="textlink" href="https://dominikbaron.eu/thesis/MSc%20Thesis.pdf#page=64">Dominik Baron, MSc thesis · Table 5.2 <svg><use href="#external"/></svg></a>
             </div>
             <table>
@@ -307,9 +307,9 @@ finally:
       <article id="transfer" class="wrap pair">
         <div>
           <p class="label">Follow-up study · December 2026</p>
-          <h3>Action selection</h3>
-          <p>The follow-up study used six TMASAC policies with sLSTM memory from the mini evaluation, three per task. Each policy was evaluated with deterministic and stochastic actions from the same initial configurations.</p>
-          <p>On FindOpening with ten robots, mean success was 89.39% with deterministic actions and 92.71% with sampled actions. Across 512 pairs per policy, the net differences in successful episodes (sampled minus deterministic) were 0, +7 and +44 for training seeds 42, 43 and 44, respectively.</p>
+          <h3>Deterministic and stochastic actions</h3>
+          <p>The follow-up study evaluated six TMASAC policies with sLSTM memory from the mini evaluation, three per task. Each pair of episodes began with the same policy and initial configuration. In one episode the policy selected actions deterministically. In the other it sampled actions from its distribution.</p>
+          <p>On FindOpening with ten robots, the mean success rate was 89.39% with deterministic actions and 92.71% with sampled actions. Most of the difference came from one training seed. Across 512 paired trials per policy, sampling produced 44 more successes for seed 44 and seven more for seed 43. The counts were equal for seed 42.</p>
           <a class="textlink" href="https://results.swarmbots.dev/#transfer">Results by training seed <svg><use href="#external"/></svg></a>
         </div>
         <div id="pairs" hidden>

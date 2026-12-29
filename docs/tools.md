@@ -1,6 +1,6 @@
 # Command-line tools
 
-SwarmBots installs commands for task discovery, smoke testing, recording, policy-size inspection, architecture diagrams, and training-log analysis.
+The `swarmbots` command lists tasks, runs short simulations, and records policy videos. Separate commands inspect model architectures and plot training results.
 
 | Command | Python module | Purpose |
 | --- | --- | --- |
@@ -10,7 +10,7 @@ SwarmBots installs commands for task discovery, smoke testing, recording, policy
 | `swarmbots-plot-logs` | `swarmbots.tools.plot_logs` | Plot scalar metrics from training logs |
 | `swarmbots-plot-experiments` | `swarmbots.tools.plot_experiment_results` | Compare experiment groups and individual seeds |
 
-Each command supports `--help`. Tools can also run with the environment's Python, for example:
+Each command supports `--help`. The following examples run the same tools as Python modules in the active environment.
 
 ```bash
 python -m swarmbots.tools.inspect_policy_parameters --help
@@ -21,7 +21,7 @@ python -m swarmbots.tools.plot_experiment_results runs/my-experiment --output-di
 
 On Windows, use `.venv\Scripts\python.exe` or the corresponding command executable in `.venv\Scripts` when the environment is not activated.
 
-Paths are relative to the working directory unless an absolute path is supplied. The diagram tool builds the selected policies and writes fresh parameter reports under `docs/policy_parameters/generated/<scale>/`, with a gallery under `docs/policy_parameters/diagrams/`. Open the gallery's `index.html` after generation. Use `--variants` and `--scales` to limit the selection, or `--output-dir` to choose a different gallery directory.
+Relative paths resolve from the working directory. The diagram tool builds the policies selected by `--variants` and `--scales` and writes parameter reports under `docs/policy_parameters/generated/<scale>/`. The gallery opens locally from `docs/policy_parameters/diagrams/index.html`. The `--output-dir` option changes the gallery directory.
 
 In the checkout, `uv sync --extra plot` installs plotting dependencies. Log column inspection with `swarmbots-plot-logs --list-columns` does not require Matplotlib.
 

@@ -1,6 +1,6 @@
 # Fixed model-scale layouts
 
-The supported scales select explicit architecture layouts in [model_scale.py](../../swarmbots/learn/presets/model_scale.py). Hidden widths are fixed declarations, independent of task shapes. Parameter counting and width fitting are inspection tools, never part of policy construction.
+Each scale specifies a target parameter budget for the main policy and a separate budget for next-observation prediction (NOP). The layouts in [model_scale.py](../../swarmbots/learn/presets/model_scale.py) fix hidden layer widths across tasks. The inspection tools can count parameters and fit widths to a budget, but policy construction uses the declared widths directly.
 
 | Canonical name | Main budget | NOP budget | Base version |
 | --- | ---: | ---: | --- |
@@ -11,24 +11,26 @@ The supported scales select explicit architecture layouts in [model_scale.py](..
 | `10M-4L NOP2M` | 10M | 2M | `10M-4L+2M-v1` |
 | `10M-5L NOP2M` | 10M | 2M | `10M-5L+2M-v1` |
 
-Short names omit the NOP suffix. `model_scale=None` (CLI `--model-scale custom`) enables explicit-width builders. Fixed `mat_qcx`, `mat_qcx__shared` and `mat_qcx__no_nop` use the `-v2` suffix at each scale. Older one-block checkpoints require the original code revision.
+Short names omit the NOP suffix. Setting `model_scale=None` or passing `--model-scale custom` on the command line allows explicit widths. The fixed layouts for `mat_qcx`, `mat_qcx__shared` and `mat_qcx__no_nop` use the `-v2` suffix at every scale. Earlier one-block checkpoints for these presets require the original code revision.
 
 ## Component allocation
 
-MAT, MAPPO, SAC, TD3 and DDPG assign approximately 40% of the base main budget to the actor. Most observation encoders use 80–90% of the actor allocation. Feed-forward MAT-QCX reallocates some of this capacity to a second decoder block. The attention in one decoder block, recurrent memory, detached actor-state conditioning and reception gates have separate allowances. NOP and frozen targets are counted separately.
+MAT, MAPPO, SAC, TD3 and DDPG allocate approximately 40% of the base main-policy budget to the actor. The observation encoder typically accounts for 80–90% of the actor’s parameters. Feed-forward MAT-QCX narrows the encoder’s feed-forward (FF) layers to accommodate a second decoder block.
+
+The layouts provide separate allowances for attention in one decoder block, recurrent memory, the projection of detached actor state into the critic and reception gates. The reports also list NOP and frozen target networks separately.
 
 | Component | Common structure | Method-specific operation |
 | --- | --- | --- |
-| Actor observation embeddings | Same local/global MLP dimensions and output width | Public inputs only; normalization/activation settings retain each family's configuration |
-| Actor encoder blocks | Same feature width, block count and two-hidden-layer local FF MLP | Attention, or an additional `D -> 2D -> D` residual MLP for local actors |
-| Action generation | Common encoder and output widths | Two decoder blocks for feed-forward MAT-QCX, one decoder or residual MLP block for other token actors |
-| Critic observation encoder | Common feature width and block count | Attention or expanding Deep Set communication. Shared policies use public latents in place of local observations. Q encoders additionally receive actions. |
-| Pooled V/Q readouts | Projection, two Deep Set interactions, masked mean and two regression hidden layers | Each pooled V or Q head has the same architecture and widths; single critics omit the second head |
-| NOP | Common projection, transition and predictor layouts within a budget | Source adapters follow actual source-feature widths |
+| Actor observation embeddings | Same local and global multilayer perceptron (MLP) dimensions and output width | Only public inputs enter the actor. Normalization and activation settings depend on the policy family. |
+| Actor encoder blocks | Same feature width, block count and local FF network with two hidden layers | Attention across robots or an additional `D -> 2D -> D` residual MLP for local actors |
+| Action generation | Common encoder and output widths | Feed-forward MAT-QCX has two decoder blocks. Other token-based actors have one decoder or residual MLP block. |
+| Critic observation encoder | Common feature width and block count | Attention or expanding Deep Set communication. Shared policies replace local observations with encoded public features. Q encoders also receive actions. |
+| Pooled V/Q readouts | Projection, two Deep Set interactions, masked mean and two regression hidden layers | Pooled V and Q heads have the same architecture and widths. Single critics omit the second head. |
+| NOP | Common projection, transition and predictor layouts within a budget | The input width of each adapter matches its source features. |
 
-The depth label counts blocks in each encoder. A `2L` shared policy executes two public blocks for action selection. Value estimation continues through two private critic blocks. The action head and decoder have separate depth settings. At a given scale and depth, the token-based methods retain common actor and critic feature widths. Feed-forward (FF) layer widths can differ.
+The depth label counts the blocks in each encoder. For example, a shared `2L` policy uses two public encoder blocks to select actions. To estimate value, the critic processes the resulting features through two additional private blocks. The action head, decoder and critic readout have their own depths.
 
-Decentralized encoders retain the same block count and FF widths; each missing attention operation receives a local residual MLP with the same leading parameter count, approximately `4D²`. This preserves the allocation between ordinary FF processing and the processing assigned to communication, while local replacements remain independent across agents. Critic readout interactions and actor head blocks are reported separately from encoder depth. Plain PPO retains its flattened MLP baseline.
+At a given scale and depth, token-based methods share actor and critic feature widths. The widths of individual FF layers can vary. Decentralized encoders keep the same block count and FF widths as their attention-based counterparts. A local residual MLP replaces each attention operation and uses approximately the same number of parameters, `4D²` for feature width D. This preserves the allocation of parameters within the block while keeping each robot’s processing independent. Plain PPO uses a flattened MLP.
 
 ## Actor encoder and action-generation layouts
 
@@ -41,15 +43,19 @@ Decentralized encoders retain the same block count and FF widths; each missing a
 | 10M-4L | 264 | 4 | `[536,536]` | 776 | 192 | 600 | 696 |
 | 10M-5L | 240 | 5 | `[472,472]` | 856 | 192 | 628 | 724 |
 
-MAPPO uses the same local encoder blocks as MAT-DEC and decentralized off-policy actors. The standard FF widths in this table also apply to MAT-IND, Original MAT and recurrent MAT. The following table specifies the exceptions for feed-forward MAT-QCX and the private critics of the shared presets.
+MAPPO, MAT-DEC and decentralized off-policy actors use the same local encoder blocks. The standard FF widths in the table also apply to MAT-IND, Original MAT and recurrent MAT. The next table gives the widths for feed-forward MAT-QCX and the private critics of the shared presets.
 
-MAT-IND, MAT-DEC, MAPPO and independent SAC/TD3/DDPG actors share a generic per-agent [residual MLP](../../swarmbots/learn/nn_components/residual_mlp.py) head. It computes `x = x + Linear2(GELU(Linear1(LayerNorm(x))))`, with a constant D-wide residual stream and a `D -> H -> D` branch, then a final LayerNorm and the action distribution/readout. There is no activation after the residual addition and no separate context or encoder-memory branch. At `5M-2L`, one `256 -> 512 -> 256` block plus final normalization uses 263,936 parameters before the action distribution. Custom-width builders retain their explicit MLP layouts unless a `ResidualMLPConfig` is supplied.
+MAT-IND, MAT-DEC, MAPPO and independent SAC, TD3 and DDPG actors use the same per-agent [residual MLP](../../swarmbots/learn/nn_components/residual_mlp.py) head. The head computes `x = x + Linear2(GELU(Linear1(LayerNorm(x))))`. The residual stream has width D and the branch follows `D -> H -> D`. A final LayerNorm feeds the action distribution or readout. The head applies no activation after the addition and has no separate branch for context or encoder memory.
+
+At `5M-2L`, the `256 -> 512 -> 256` block and final normalization together use 263,936 parameters before the action distribution. Custom-width policies keep their explicit MLP layouts unless the configuration specifies a `ResidualMLPConfig`.
 
 ### Shared encoders and feed-forward MAT-QCX
 
-In `mappo__shared`, `mat_ind__shared` and `mat_qcx__shared`, the policy, value and NOP losses update one public observation encoder. Its parameters count once toward the actor budget. The critic receives the encoder output in place of the local observation, together with the original public global and privileged inputs. The NOP model receives public features and recorded actions. The actor never reads critic features. In shared MAPPO, each robot's encoder processes only its own observation and public task variables. Cross-agent processing occurs in the private training branches.
+In `mappo__shared`, `mat_ind__shared` and `mat_qcx__shared`, the policy, value and NOP losses update one public observation encoder. Its parameters count once toward the actor budget. The critic receives the encoder output in place of the local observation, together with the original public global and privileged inputs. The NOP model receives public features and recorded actions.
 
-The independent and shared versions of each method have identical actors under the same seed and construction settings. The private critic FF widths compensate for the wider input. At `5M-2L` on PO Wall Medium the shared versions add 288 main parameters per method, while the NOP input adapter uses 31,744 fewer parameters. Critic inputs, effective value depth and prediction features all change, so comparisons include more than the effect of additional encoder gradients.
+The actor has no access to critic features. In shared MAPPO, the encoder processes each robot’s local observation and public task variables separately. Only the private training branches combine information across robots.
+
+With the same seed and construction settings, the independent and shared versions of each method start with identical actors. The private critic adjusts its FF widths to compensate for the wider input. At `5M-2L` on PO Wall Medium, each shared version adds 288 main-policy parameters while its NOP input adapter uses 31,744 fewer parameters. Sharing therefore changes the critic inputs, the depth of the value network and the features available to the predictor, as well as which losses update the encoder.
 
 | Layout | Feed-forward MAT-QCX encoder FF widths | FF width in each QCX decoder block | Private critic FF width for all three shared presets |
 | --- | --- | ---: | ---: |
@@ -60,7 +66,9 @@ The independent and shared versions of each method have identical actors under t
 | 10M-4L | `[428,428]` | 616 | 760 |
 | 10M-5L | `[376,376]` | 632 | 684 |
 
-At `5M-2L`, the two-block MAT-QCX decoder projects encoder queries `256 → 160` and actions `A → 160`. Each block projects concatenated context `320 → 160`, performs causal context attention and cross-attention to the full 256-wide encoder memory, and applies a `160 → 400 → 160` FF branch. Both attentions have four heads of width 40. Final normalization and a `160 → 256` projection with GELU precede the action readouts. On PO Wall Medium the actor has 1,308,704 encoder parameters and 939,240 action-generation parameters, or 2,247,944 in total.
+At `5M-2L`, the two-block MAT-QCX decoder projects encoder queries (`256 → 160`) and actions (`A → 160`). Each block projects the concatenated context (`320 → 160`), applies causal attention to that context and cross-attention to the full 256-dimensional encoder memory, then applies a `160 → 400 → 160` FF branch. Both attention operations use four heads of width 40. Final normalization and a `160 → 256` projection with GELU precede the action readouts.
+
+On PO Wall Medium, the actor’s 2,247,944 parameters comprise 1,308,704 for the encoder and 939,240 for action generation.
 
 | Layout | QCX attention per block | Original MAT decoder attention |
 | --- | ---: | ---: |
@@ -71,15 +79,15 @@ At `5M-2L`, the two-block MAT-QCX decoder projects encoder queries `256 → 160`
 | 10M-4L | 324,096 | 296,448 |
 | 10M-5L | 314,880 | 296,448 |
 
-Counts include attention projections and biases. The inspector includes both blocks in decoder attention and in the actor total. At `5M-2L`, feed-forward MAT-QCX uses 473,600 decoder attention parameters, of which 236,800 are above the base budget. The narrower encoder accommodates the second block.
+The counts include attention projections and biases. For feed-forward MAT-QCX, the inspector includes both blocks in the decoder attention count and the actor total. At `5M-2L`, the two blocks contain 473,600 attention parameters. The narrower encoder accommodates the second decoder block while keeping the additional attention allowance at 236,800 parameters, equivalent to one block’s attention.
 
 ### Five-million encoder-depth comparison
 
-`5M-2L` and `5M-3L` use 256- and 212-wide actor features, respectively, with two and three actor encoder blocks. All token-based actor families follow these widths and depths, including decentralized and off-policy actors. Critic depth also increases from two to three blocks; NOP and plain PPO's shared architecture retain their budget-specific layouts.
+The `5M-2L` actor has two encoder blocks of width 256. The `5M-3L` actor has three blocks of width 212. These dimensions apply to all token-based actors, including decentralized and off-policy actors. Critic depth also increases from two to three blocks. The NOP model and the shared architecture of plain PPO remain unchanged.
 
 ### Ten-million encoder-depth comparison
 
-The 10M actor and critic encoder depths are three, four and five blocks. Actor streams use widths 304, 264 and 240; critic streams use 440, 384 and 348. Attention and local actors use the same widths and encoder block counts within each layout. The NOP core retains three blocks at every depth. Base main counts and encoder processing ratios stay comparable as encoder widths and FF widths change together.
+The three 10M layouts use three, four or five blocks per encoder. As depth increases, actor widths decrease from 304 to 264 to 240 and critic widths from 440 to 384 to 348. Attention and local actors use the same width and depth within each layout. Adjusting the encoder and FF widths together keeps the main-policy counts and the ratio of FF to communication parameters comparable. The NOP model has three blocks at every depth.
 
 ## Critic layouts
 
@@ -92,15 +100,19 @@ The 10M actor and critic encoder depths are three, four and five blocks. Actor s
 | 10M-4L | 384 | 4 | 784 | 192 |
 | 10M-5L | 348 | 5 | 700 | 192 |
 
-Each pooled V and Q readout has the same feature widths, two interaction blocks and two regression hidden layers. Within each readout interaction, the local hidden width is twice the feature width: 256 for a 128-wide head and 384 for a 192-wide head. Expanded messages retain width `5D/4`. This gives approximately equal local and global parameter counts, excluding normalization and optional gates. Twin critics add a second ordinary head to the shared encoder. Single V and DDPG critics have fewer parameters by approximately one Q head; their remaining components are not enlarged to compensate. Observation/action conditioning can cause small encoder-count differences. Original MAT retains token-wise value prediction and pooling, with a separately sized value MLP matching one ordinary head. On WallEasy, critic-role counts match within 1% after accounting for the extra twin-Q head.
+Pooled V and Q readouts have the same feature widths, two interaction blocks and two regression hidden layers. Within each interaction, the local hidden layer has twice the feature width D. A head of width 128 therefore uses a hidden width of 256, and a head of width 192 uses 384. Messages expand to width `5D/4`. Excluding normalization and optional gates, the local and global branches contain approximately equal numbers of parameters.
 
-Pooled V/Q heads expose Deep Set message width, local updates, gates and normalization. Shared critic encoders expose message width and gates through the interaction config, while the surrounding encoder config owns LayerNorm and local FF processing; the nested communication module omits duplicate normalization and uses a residual update. Explicit nested off-policy encoder/head configs retain these structural controls; fixed scales choose their standard feature widths and block counts. Low-level flattened MLP critics also use the same per-head width for single and twin configurations. Independent twin encoders duplicate capacity without resizing either encoder.
+Twin critics add a second head to the shared encoder. Single V and DDPG critics keep the other components at the same size, so their totals fall by approximately the size of one Q head. Observation and action inputs can also cause small differences in encoder counts. Original MAT predicts and pools a value for each token using a value MLP sized to match one standard head. On WallEasy, critic parameter counts agree within 1% after accounting for the second Q head.
+
+Pooled V/Q heads allow separate settings for Deep Set message width, local updates, gates and normalization. In shared critic encoders, the interaction configuration sets message width and gates. The enclosing encoder supplies LayerNorm and local FF processing. The communication module applies a residual update without repeating the normalization.
+
+Explicit off-policy encoder and head configurations retain these controls. Fixed scales specify the standard feature widths and block counts. Low-level flattened MLP critics also keep the same width per head in single and twin configurations. When twin critics use independent encoders, each has a full copy of the encoder architecture.
 
 ## Recurrence
 
-Recurrent MAT-IND and TMASAC add memory, temporal adapters and normalization to their feed-forward backbones. Fixed `mat_qcx__lstm` retains the standard MAT encoder and one decoder block. Comparing it with feed-forward MAT-QCX also changes the encoder FF widths and decoder depth. The custom-width TMASAC builder retains its configurable inter-module MLP structure.
+Recurrent MAT-IND and TMASAC add memory, temporal adapters and normalization to their feed-forward architectures. The fixed `mat_qcx__lstm` layout uses the standard MAT encoder and one decoder block. A comparison with feed-forward MAT-QCX therefore also varies encoder FF widths and decoder depth. The custom-width TMASAC configuration allows explicit MLP layouts between modules.
 
-Recurrent MAT adds memory to both actor and critic encoders. Default recurrent TMASAC adds actor memory and conditions a feed-forward critic on detached actor state. Their memory placement and critic information paths therefore differ, even when the same recurrent cell family is selected.
+Recurrent MAT adds memory to both the actor and critic encoders. In the default recurrent TMASAC configuration, only the actor has memory. Its detached state supplies an additional input to the feed-forward critic. Even with the same recurrent cell type, the methods differ in where they store history and how the critic accesses it.
 
 | Layout | MAT actor LSTM memory | TMASAC LSTM memory | TMASAC sLSTM memory |
 | --- | ---: | ---: | ---: |
@@ -111,27 +123,37 @@ Recurrent MAT adds memory to both actor and critic encoders. Default recurrent T
 | 10M-4L | 248 | 160 | 256 |
 | 10M-5L | 216 | 144 | 232 |
 
-TMASAC uses narrower dense LSTM memory than headwise sLSTM memory to match complete main counts within 0.5% on WallEasy. Memory widths use multiples of eight rather than single-unit tuning. Temporal projections and detached critic-state adapters follow the actual memory width. Per-layer temporal specifications follow encoder depth; fixed actor and critic depths agree, while custom layouts can select different depths.
+TMASAC uses narrower dense LSTM memory than headwise sLSTM memory. With these widths, the two models’ main-policy parameter counts agree within 0.5% on WallEasy. Memory widths vary in multiples of eight. Temporal projections and the adapters that pass detached state to the critic match the selected memory width.
 
-The optional recurrent TD3 critic uses the same per-layer memory width as recurrent MAT's critic: 192/256/208/256/220/196 across the six layouts. Enabling it adds memory to the unchanged critic backbone and retains the ordinary Q heads. Different recurrence placements remain complete-method comparisons; their total added capacity need not be identical.
+Per-layer memory settings follow encoder depth. Fixed layouts give the actor and critic the same encoder depth, while custom layouts can specify different depths.
+
+The optional recurrent TD3 critic uses the same memory width per layer as the recurrent MAT critic. In table order, the widths are 192, 256, 208, 256, 220 and 196. Adding memory leaves the critic backbone and Q heads unchanged. Different placements of memory can add different numbers of parameters, so these comparisons measure the effects of the complete methods.
 
 ## Comparability limits
 
-Plain PPO remains a shared, flattened MLP baseline: half-shared actor/critic attribution is an accounting convention, and its internals do not match the token-based families. Converting it to independent token encoders would change the baseline architecture. Original MAT retains a distinct value readout. Attention and Deep Set communication have similar parameter budgets but different mixing behavior. A local MLP replaces communication capacity without adding inter-agent information. Q heads receive actions; V heads do not. Recurrence and gates are explicit added capacity, and optional independent encoders duplicate the full encoder.
+Plain PPO uses a shared MLP that processes flattened inputs. Assigning half the shared parameters to the actor and half to the critic is an accounting convention. Replacing the shared MLP with independent token encoders would change the architecture of the baseline. Original MAT also has a distinct value readout.
 
-Matched parameter counts do not establish matched compute, effective capacity or optimization. Autoregressive generation, recurrent unrolls and NOP transitions reuse parameters. Comparisons use the same task shapes and structural overrides, with component, main, auxiliary and frozen-target counts reported separately. `use_nop=False` preserves the complete main architecture.
+Several architectural differences remain at similar parameter counts. Attention and Deep Set interactions combine information across robots in different ways. A local MLP uses a similar number of parameters while processing each robot independently. Q critics receive actions in addition to observations, while V critics estimate value from the state. Recurrence and gates add parameters. Independent twin encoders duplicate the entire encoder.
+
+Models with the same number of parameters can differ in computational cost, effective capacity and optimization. For example, autoregressive decoding, recurrent unrolls and NOP transitions reuse parameters. A controlled comparison uses the same task dimensions and structural overrides and reports component, main-policy, auxiliary and frozen-target counts separately. Setting `use_nop=False` preserves the full main-policy architecture.
 
 ## Expanding and gated Deep Set interactions
 
-A token has width D; the pooled message has width M=5D/4. The global branch is pre-norm, `D -> M -> activation -> masked mean -> M -> activation -> D`, followed by residual addition. The final projection is linear and bias-free. A separately normalized local FF residual follows, matching the transformer block. For shared critic encoders, the two families execute the same local FF module implementation.
+For tokens of width D, the pooled message has width M = 5D/4. The global branch normalizes its input and applies `D -> M -> activation -> masked mean -> M -> activation -> D`. The last projection is linear and has no bias. The block adds the output to the original token, then applies a separately normalized local FF residual. Shared Deep Set and transformer critic encoders use the same local FF implementation.
 
-The expanding communication branch has approximately `2DM + M² = 4.0625D²` weights, compared with attention's `4D²`; biases and normalization are excluded from this approximation. This controls parameter allocation, not expressive power or runtime.
+The expanding branch contains approximately `2DM + M² = 4.0625D²` weights, compared with `4D²` for attention. Both estimates exclude biases and normalization. Expressive power and runtime can differ at similar parameter counts.
 
-The optional `maddpg__gated_deepset_critic`, `matd3__gated_deepset_critic`, and `masac__gated_deepset_critic` presets retain the standard dimensions and add feature-wise reception gates only in the critic encoder. Their private Q heads remain ordinary Deep Sets with the same architecture as the corresponding ungated presets. Each gate receives the normalized local token and processed global message, uses a D/4-wide hidden layer and sigmoid outputs, and selects M-dimensional message features before compression. Gate parameters are additional capacity; no other component is shrunk. Pooling remains shared, so gating does not recover receiver-specific sender selection.
+The optional `maddpg__gated_deepset_critic`, `matd3__gated_deepset_critic` and `masac__gated_deepset_critic` presets add feature-wise reception gates to the critic encoder. All other dimensions remain unchanged, so the gates increase the parameter count. The private Q heads use the same ungated Deep Set interactions as the corresponding standard presets.
 
-`deepset_interaction_config` exposes `message_dim`, local `hidden_dims`, `gated`, `gate_hidden_dim`, and `gate_input_dim_cap`. The optional `gate_input_dim_cap` defaults to `None`, using all features. A positive cap takes the first `min(D, cap)` local features and first `min(M, cap)` processed global-message features as gate inputs. Gate outputs still cover all M message features. `gate_hidden_dim` remains independent: changing the input cap does not resize the hidden layer or rebalance other components. Ignoring biases, a capped gate with hidden width H has `H * (min(D, cap) + min(M, cap) + M)` weights, compared with `H * (D + 2M)` for full inputs.
+Each gate receives the normalized local token and the processed global message. A hidden layer of width D/4 and sigmoid outputs determine how much of each of the M message features reaches the receiver before compression. All receivers use the same pooled message. A gate can therefore weight its features but cannot select individual senders.
 
-For example, `policy_kwargs={"deepset_interaction_config": {"gated": True, "gate_input_dim_cap": 256, "gate_hidden_dim": 128}}` sets the input cap and hidden width independently. For off-policy Deep Set presets, `gated` controls the encoder. The separate `critic_deepset_head_gating` builder option defaults to `False` and controls reception gates in the off-policy Q heads independently. `policy_kwargs={"critic_deepset_head_gating": True}` enables head gating for ablations, with or without a gated encoder; enabled head gates use the same cap and hidden-width overrides. Fixed-scale configs record the resolved encoder and head settings, including message and gate dimensions. Explicit low-level configurations can intentionally depart from these defaults.
+`deepset_interaction_config` specifies `message_dim`, local `hidden_dims`, `gated`, `gate_hidden_dim` and `gate_input_dim_cap`. By default, `gate_input_dim_cap` is `None` and the gate receives all features. A positive cap selects the first `min(D, cap)` local features and the first `min(M, cap)` features of the processed global message.
+
+The output still covers all M message features. Changing the cap leaves `gate_hidden_dim` and the other components unchanged. Excluding biases, a gate of hidden width H uses `H * (min(D, cap) + min(M, cap) + M)` weights with a cap and `H * (D + 2M)` weights with full inputs.
+
+For example, `policy_kwargs={"deepset_interaction_config": {"gated": True, "gate_input_dim_cap": 256, "gate_hidden_dim": 128}}` sets the input cap and hidden width independently.
+
+In off-policy Deep Set presets, `gated` controls the encoder. The separate `critic_deepset_head_gating` option defaults to `False`. Setting `policy_kwargs={"critic_deepset_head_gating": True}` enables gates in the Q heads with either a gated or an ungated encoder. The head gates use the same cap and hidden-width overrides. Fixed-scale configurations record the resolved message and gate dimensions for both the encoder and the heads. Explicit low-level configurations can override these defaults.
 
 ## Common NOP core
 
@@ -143,9 +165,13 @@ For example, `policy_kwargs={"deepset_interaction_config": {"gated": True, "gate
 | Source bridge hidden widths | `[256,256]` | `[256,256]` | `[320,320]` |
 | Predictor hidden widths | `[192,192]` | `[192,192]` | `[256,256]` |
 
-The common 10M NOP uses 256-dimensional latents and attention, with one 384-wide hidden layer in each transition FF MLP (`256 → 384 → 256`). The three residual attention/MLP blocks provide depth, while each MLP expands intermediate features. This retains the approximately 2M auxiliary budget. All three 10M encoder-depth choices use this same three-block NOP architecture; the policy encoder depth does not change NOP depth. The transition MLP depth is recorded as `num_feedforward_hidden_layers` in transition-model metadata and configured through `transition_model_num_feedforward_hidden_layers` in both NOP wrappers.
+All three 10M layouts use the same three-block NOP model, regardless of policy encoder depth. Each residual block combines attention with an FF network. The latent features and attention have width 256, and the FF network has one hidden layer of width 384 (`256 → 384 → 256`). This gives the auxiliary model approximately 2M parameters.
 
-Only the source adapter input depends on the policy encoder width. Independent MAT, MAPPO and off-policy presets attach NOP to critic features. Shared MAPPO, shared MAT and plain PPO attach it to the shared encoder. `use_nop=False` preserves main-policy dimensions. Explicit actor-plus-critic NOP creates two auxiliary models rather than shrinking each to fit one allowance. NOP widths remain independent of prediction-target and action dimensions, while input/output matrices account for task-dependent count differences.
+Both NOP wrappers use `transition_model_num_feedforward_hidden_layers` to set the number of hidden layers in each transition MLP. The transition model records this setting as `num_feedforward_hidden_layers` in its metadata.
+
+With separate encoders, MAT, MAPPO and the off-policy presets predict future observations from critic features. Shared MAPPO, shared MAT and plain PPO use the shared encoder. Only the input to the source adapter depends on the width of the policy encoder. Task-specific action and target dimensions affect the input and output matrices while the hidden widths stay fixed.
+
+Setting `use_nop=False` leaves the main-policy dimensions unchanged. Enabling NOP for both actor and critic creates two full auxiliary models, each with its own parameter budget.
 
 ## Registry, counts and checkpoints
 
@@ -153,9 +179,9 @@ Only the source adapter input depends on the policy encoder width. Independent M
 
 Preset modifiers follow a double underscore, as in `mat_qcx__lstm` and `matd3__deepset_critic`. Training, recording, and inspection accept the same names.
 
-Checkpoints record resolved actor/critic configs and the layout version. Loading requires the current checkpoint format, task, distribution, NOP settings, architecture and observation layout. Resume earlier feed-forward MAT-QCX training runs on their original code revision. Initializing the full actor before the critic also changes the optimizer parameter order for custom widths.
+Checkpoints record the resolved actor and critic configurations and the layout version. Loading requires the current checkpoint format and a matching task, distribution, NOP configuration, architecture and observation layout. Resuming an earlier feed-forward MAT-QCX run requires its original code revision. Initializing the full actor before the critic changes optimizer parameter order even with custom widths.
 
-Generate current counts using the [inspector commands](README.md) or [architecture diagrams](diagrams/README.md). Observation/action dimensions and padded agent slots can affect actual counts, particularly for flattened PPO; the hidden layouts stay fixed across tasks.
+The [inspector](README.md) and [diagram generator](diagrams/README.md) measure each policy’s parameter count. Even with fixed hidden widths, counts can vary with observation and action dimensions and the number of padded agent slots. Flattened PPO is particularly sensitive to these dimensions. The commands below generate a report for one scale and the full gallery of current core presets.
 
 ```bash
 swarmbots-inspect-policies --model-scale 5M-2L --output-dir docs/policy_parameters/generated/5M-2L
@@ -164,47 +190,61 @@ swarmbots-diagram-policies
 
 ## Experimental comparisons
 
-The cleanest comparisons hold the learner, action distribution, NOP settings and task shapes fixed. The controls below refer to the fixed-scale layouts with common structural settings. Custom-width mode (`model_scale=None`) can select different encoder/head structures and needs a separate component comparison.
+The table identifies which components stay fixed and which change in each comparison. Unless specified otherwise, the comparisons use the same learner, action distribution, NOP settings and task dimensions. The controls assume fixed scales and common structural settings. Custom widths (`model_scale=None`) can also change the encoder and head architectures, so those comparisons require a separate check of each component.
 
 | Comparison | Controlled components | Intended difference |
 | --- | --- | --- |
 | `mat_ind` / `mat_dec` | Critic, action head, actor FF layout and training defaults | Actor attention versus matched local MLP processing |
 | `mat_dec` / `mappo__deepset_critic` | Local actor structure and V readout | Attention versus Deep Set critic communication |
-| `tmasac` / `tmasac_dec`; `tmatd3` / `tmatd3_dec` | Critic, actor/head budgets and learner settings | Actor communication |
-| `tmasac_dec` / `masac__deepset_critic`; `tmatd3_dec` / `matd3__deepset_critic` | Local actor and private Q heads | Critic communication |
+| `tmasac` / `tmasac_dec` and `tmatd3` / `tmatd3_dec` | Critic, actor and head budgets, and learner settings | Actor communication |
+| `tmasac_dec` / `masac__deepset_critic` and `tmatd3_dec` / `matd3__deepset_critic` | Local actor and private Q heads | Critic communication |
 | `mat_ind` / `mat_qcx` | Encoder feature width and depth, critic, distribution and learner settings | Autoregressive conditioning, narrower encoder FF layers and additional attention capacity |
 | Each `__shared` preset / its independent counterpart | Actor architecture and initial weights, nominal main budget and learner settings | Shared representation, private critic inputs and FF widths, auxiliary gradient paths |
 | Ordinary / gated Deep Set presets | Backbone widths/depth, actor and private heads | Additional reception gates and their parameters |
 | NOP enabled / disabled within one variant | Complete main-policy architecture | Auxiliary objective and its encoder gradients |
 
-Feature layers share initialization gains, with smaller gains for action/value outputs. Attention retains Xavier initialization; matching gains does not imply identical feature variance across architectures. High-level PPO components use a common base learning rate unless `algorithm_kwargs["parameter_lr_multipliers"]` supplies explicit component-specific rates.
+A direct comparison of `mat_ind` with `mappo__deepset_critic` changes communication in both the actor and the critic. The `mat_dec` control separates these effects. With the same fixed scale, seed and settings, `mat_dec` and `mappo__deepset_critic` start with identical actor encoders, action heads and distribution weights.
 
-At fixed scales with matching seeds and settings, `mat_dec` and `mappo__deepset_critic` have identical actor encoders, action heads, and distribution weights. QCX context-token normalization defaults to enabled; `MATNormalizationConfig.normalize_context_tokens` overrides it for learned context features.
+TMASAC and TMATD3 use centralized actors with attention. Comparing each method with its decentralized `*_dec` variant isolates communication in the actor. Comparing that variant with its Deep Set counterpart isolates communication in the critic.
 
-The off-policy critic-communication pairs also preserve identical complete actor weights under matching seeds/settings: `tmasac_dec` with `masac__deepset_critic`, and `tmatd3_dec` with `matd3__deepset_critic`. TD3's target actors match as well.
+With the same seeds and settings, `tmasac_dec` starts with the same actor weights as `masac__deepset_critic`. The initial actor weights also match for `tmatd3_dec` and `matd3__deepset_critic`, including their target actors.
 
-Independent MLP heads and QCX share pre-norm residual processing, but QCX applies a final projection/activation after its decoder normalization. Original MAT retains its post-normalized decoder and token-wise V readout. These choices can produce different feature variances and gradient paths despite matching initialization gains and parameter budgets. Original MAT is a complete baseline, not an isolated decoder ablation. The shared flattened PPO backbone also changes parameter sharing and NOP gradient routing. Cross-learner comparisons measure complete methods: PPO, SAC and TD3/DDPG retain different objectives, policy distributions, replay/on-policy data use and optimizer schedules.
+Feature layers share initialization gains, with smaller gains for action and value outputs. Attention uses Xavier initialization. Matching gains can still produce different feature variances across architectures. High-level PPO components use a common base learning rate unless `algorithm_kwargs["parameter_lr_multipliers"]` specifies multipliers for individual components.
 
-Plain PPO uses joint-agent likelihood ratios and KL, whereas MAT/MAPPO clip per-agent ratios. Identical clipping ranges and KL targets therefore do not imply identical effective trust regions or adaptive learning-rate signals. Plain PPO is a complete architecture/objective baseline.
+Independent MLP heads and QCX both normalize inputs before residual processing. QCX also applies a projection and activation after its final decoder normalization. It normalizes learned context tokens by default, as controlled by `MATNormalizationConfig.normalize_context_tokens`. Original MAT uses a post-normalized decoder and a token-wise V readout. Because these differences affect both feature variance and gradient paths, comparisons with Original MAT measure the complete baseline.
 
-Depth choices use narrower actor and critic streams with more encoder blocks, preserving the repeated blocks' FF/communication parameter ratios and comparable main budgets. Action-head hidden widths compensate for the narrower actor streams. These are matched-budget encoder-depth comparisons, not pure depth ablations. QCX decoder attention decreases with actor width because its memory projections consume encoder features; Original MAT's decoder-attention allowance stays constant within each budget tier.
+Plain PPO changes both the architecture and the objective. Its flattened backbone changes which parameters the actor and critic share and where NOP gradients flow. PPO computes the likelihood ratio and KL divergence for the joint action, whereas MAT and MAPPO clip ratios per agent. Even with identical clipping ranges and KL targets, the effective trust regions and signals for learning-rate adaptation can differ.
 
-TMASAC/TMATD3 use centralized attention actors. Compare their decentralized `*_dec` controls against MASAC/MATD3 to isolate critic communication; comparing the primary centralized variants also changes actor communication. The detached actor-state critic bridge adds both capacity and input information, so canonical recurrent off-policy presets are not actor-only recurrence ablations.
+Cross-learner comparisons also measure complete methods. PPO, SAC, TD3 and DDPG differ in their objectives, policy distributions, use of on-policy data or replay, and optimizer schedules.
 
-Parameter matching does not match compute or data reuse. Recurrent replay counts sequences; feed-forward replay counts transitions. A recurrent batch has `batch_size × learning_steps` nominal learning positions before masking, with burn-in positions adding computation without scored losses. `replay_exposure` controls average scored replay uses per collected transition after learning starts. Each cycle executes `replay_exposure × collected_transitions / learning_positions_per_batch` updates. This must be a positive whole number; incompatible configurations fail before environment allocation. There is no fractional scheduling or pending credit. Equal exposure still leaves differences in temporal correlation, state reconstruction and optimizer batch structure.
+At a fixed budget, deeper encoders use narrower actor and critic features. The repeated blocks keep similar ratios of FF to communication parameters, and the action head uses wider hidden layers to compensate for the narrower actor. A depth comparison therefore varies width as well as block count. The QCX decoder requires fewer attention parameters at smaller actor widths because its memory projections receive encoder features. Original MAT keeps the same decoder attention budget within each tier.
 
-The default off-policy batch budget is 1,024 learning positions, independent of environment count and rollout length. Feed-forward learners sample 1,024 transitions. Recurrent learners convert the budget to `ceil(1024 / learning_steps)` whole sequences, with a minimum of one sequence, after applying the learning-horizon override. The default 64-step horizon uses 16 sequences. Registered presets use `replay_exposure=8.0` for both learner types. At 1,024 environments and a one-step rollout this gives eight updates per cycle; 2,048 environments give sixteen. Training targets high CUDA parallelism. If too few environments would produce fractional updates, increase the environment count to a compatible workload, starting with the default 1,024 environments. Parallelism, batch size and recurrent horizon changes must preserve an integral update count. Update timing and batch correlation can still change.
+In recurrent off-policy presets, the projection of detached actor state adds both parameters and information to the critic. A comparison with the feed-forward version therefore changes the critic’s inputs as well as the actor’s memory.
 
-Learning horizons that do not divide 1,024 round up by less than one sequence. Horizons longer than 1,024 require at least one complete sequence. An explicit `algorithm_kwargs["batch_size"]` keeps its learner-specific meaning: transitions for feed-forward learners and sequences for recurrent learners. An explicit `replay_exposure` override changes data reuse; batch size and `rollout_steps_per_iteration` determine how those uses are grouped into optimizer updates. Burn-in remains additional computation and is excluded from the learning-position budget.
+Parameter matching also leaves differences in computation and data reuse. Feed-forward replay samples individual transitions, while recurrent replay samples sequences. Before masking, a recurrent batch has `batch_size × learning_steps` positions that contribute to learning. Burn-in positions require computation but contribute no scored losses.
 
-Off-policy presets share optimization, replay, and NOP defaults listed in the [training reference](../learning.md#customize-training). TD3 retains delayed actor/target updates and smoothing; DDPG retains a single critic without delay or smoothing. Equal target mixing coefficients therefore do not imply equal target-update frequencies.
+After learning begins, `replay_exposure` controls the average number of times a collected transition contributes to a replay loss. Each cycle performs `replay_exposure × collected_transitions / learning_positions_per_batch` updates. The result must be a positive integer. The trainer rejects incompatible settings before allocating environments and carries no fractional updates between cycles.
 
-At the default 1,024 environments, feed-forward replay switches from random exploration to the policy once it reaches 10,000 transitions. Recurrent presets extend random exploration through at least one full burn-in and learning sequence per environment. The default 96 vector steps cover 98,304 transitions. Collection proceeds in rollout chunks, and recurrent updates also require a segment with a stored start state. For a controlled comparison, set the same explicit `learning_starts` for both methods and record the actual first update and update count.
+The default off-policy batch budget is 1,024 learning positions, independent of the number of environments and the rollout length. Feed-forward learners sample 1,024 transitions. Recurrent learners use `ceil(1024 / learning_steps)` complete sequences after applying any override to the learning horizon. The default horizon of 64 steps gives 16 sequences. If the horizon does not divide 1,024 evenly, rounding adds less than one sequence. Horizons above 1,024 still require one complete sequence.
 
-Recurrent MAT inherits the four-step on-policy rollout default, which also sets its TBPTT sequence length. Hidden state persists across rollouts, but gradients traverse only the current unroll and there is no separate burn-in stage. Longer-memory comparisons need an explicitly chosen rollout/unroll length; a result with the short default does not establish the value of longer-horizon memory.
+The registered feed-forward and recurrent off-policy presets use `replay_exposure=8.0`. With the default batch and a one-step rollout, 1,024 environments yield eight updates per cycle and 2,048 yield sixteen. The default of 1,024 environments supports parallel execution on CUDA. For smaller workloads that yield fractional updates, one option is to increase the number of environments to 1,024 while keeping the default batch size and learning horizon.
 
-The declared three-step NOP horizon also does not guarantee equal auxiliary exposure. A four-step PPO rollout has only `4 + 3 + 2 = 9` valid future-target positions before episode cuts, while replay can supply longer complete windows. Recurrent replay scores complete prediction windows inside its learning segment; critic NOP skips its first transition when the encoded inputs already contain the executed action. NOP comparisons therefore hold the learner and rollout/replay protocol fixed, or report scored origins/future positions alongside the horizon. Longer PPO rollouts reduce truncation at rollout boundaries.
+An explicit `algorithm_kwargs["batch_size"]` counts transitions for feed-forward learners and sequences for recurrent learners. Changing `replay_exposure` changes data reuse. Batch size and `rollout_steps_per_iteration` determine how the trainer groups those uses into updates. Any change to parallelism, batch size or recurrent horizon must preserve an integer update count. At equal exposure, update timing, temporal correlations, state reconstruction and batch composition can still differ.
 
-Comparing `mat_ind` with `mappo__deepset_critic` changes both actor and critic communication; the `mat_dec` control separates those changes. The smallest NOP tier uses approximately 0.67–0.69M parameters on WallEasy against its nominal 0.75M allowance. Hidden widths remain fixed across tasks, so task-specific measured counts accompany these budget labels.
+Off-policy presets share the optimization, replay and NOP defaults in the [training reference](../learning.md#customize-training). TD3 delays actor and target updates and smooths target actions. DDPG uses a single critic without delay or smoothing. The two methods can therefore update their targets at different frequencies even with equal target mixing coefficients.
 
-Independent training seeds estimate uncertainty; evaluation seeds are not training replicas. A complete comparison record contains training/evaluation seeds, resolved hyperparameters, model-scale versions and source provenance, alongside measured main/NOP counts, temporal horizons, replay exposure and first-update timing. Training metadata records the construction seed/options, resolved environment settings and Git commit/dirty-source hash before updates start. Evaluation seeds, measured exposure and first-update timing remain part of the experiment report.
+With the default 1,024 environments, feed-forward learners switch from random exploration to the policy once replay contains at least 10,000 transitions. Recurrent presets collect random actions for at least one full burn-in and learning sequence per environment. The default 96 vector steps cover 98,304 transitions.
+
+Collection proceeds in rollout batches, and recurrent updates require a segment with a stored initial state. A controlled comparison sets the same explicit `learning_starts` for both methods and records when the first update occurs and how many updates each method performs.
+
+For recurrent MAT, the default four-step on-policy rollout also sets the sequence length for truncated backpropagation through time (TBPTT). Hidden state persists across rollouts, but gradients propagate only through the current rollout. There is no separate burn-in stage. Evaluating longer memory horizons requires an explicit choice of rollout length because the default limits gradient propagation to four steps.
+
+Even at the same three-step NOP horizon, the number of prediction targets can vary. Before episode boundaries shorten the windows, a four-step PPO rollout contains `4 + 3 + 2 = 9` valid future targets. Longer PPO rollouts reduce truncation at rollout boundaries. Recurrent replay scores complete prediction windows within the learning segment. When critic features already include the executed action, NOP skips the first transition of its auxiliary model.
+
+A controlled NOP comparison keeps the learner and rollout or replay protocol fixed. When protocols differ, a comparison report includes the number of scored prediction origins and future targets alongside the horizon.
+
+Measured counts also help interpret nominal budgets. On WallEasy, the smallest NOP model uses approximately 0.67–0.69M parameters against its nominal 0.75M allowance. Because hidden widths stay fixed across tasks, the measured count for each task accompanies its budget label.
+
+Variation across independent training runs estimates uncertainty due to training. Repeated evaluation with different seeds measures variation for a given trained policy. A complete report distinguishes training seeds from evaluation seeds and includes resolved hyperparameters, model-scale versions, source provenance, measured main-policy and NOP counts, temporal horizons, replay exposure and first-update timing.
+
+Before the first update, training metadata records the construction seed and options, the resolved environment settings, the Git commit and a hash of any uncommitted source changes. The experiment report supplies the evaluation seeds, measured exposure and actual first-update timing.

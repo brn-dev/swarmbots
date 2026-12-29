@@ -1,20 +1,22 @@
 # Policy parameter sizing
 
-The [fixed layouts and allocation rules](model_scale.md) define model sizes. The [Layers and parameters view](https://docs.swarmbots.dev/methods/?variant=tmasac#layers) shows the dimensions and counts for each preset on WallEasy. The [diagram guide](diagrams/README.md) explains the notation. The commands below are [installed tools](../tools.md), with output paths relative to the repository root.
+A model scale specifies a [fixed layout and a target parameter budget](model_scale.md). The measured count depends on the task because the dimensions of the observation and action spaces affect the input and output layers. Comparisons across methods therefore use the same task, scale and configuration overrides.
 
-Parameter counts and layer dimensions are measured from the selected policies. Use the same task, model scale, and overrides when comparing methods: observation and action dimensions affect the counts.
+The [Layers and parameters view](https://docs.swarmbots.dev/methods/?variant=tmasac#layers) shows the measured layer dimensions and parameter counts for each preset on WallEasy. The [diagram guide](diagrams/README.md) explains the notation.
 
-Detailed Markdown reports and CSV exports are saved locally in `generated/<scale>/`; rendered diagrams, their export formats, and the offline gallery are saved in `diagrams/`.
+The [command-line tools](../tools.md) below generate local reports. All paths assume that the repository root is the working directory.
 
-Generate the gallery and parameter reports from current presets:
+The following command builds the offline gallery and generates parameter reports for the current WallEasy presets.
 
 ```bash
 swarmbots-diagram-policies
 ```
 
-Then open `docs/policy_parameters/diagrams/index.html`. Every invocation constructs the selected policies and writes fresh reports under `generated/<scale>/`. Limit the work with `--variants tmasac tmatd3 --scales 5M-2L`, or add `--include-hidden` to include optional presets.
+The generator saves the offline gallery at `docs/policy_parameters/diagrams/index.html` and the diagram exports in the same directory tree. Each run constructs the selected policies and writes new reports to `docs/policy_parameters/generated/<scale>/`. The generator measures each policy directly, so earlier reports have no effect on the results.
 
-To inspect a specific task or scale and save local reports:
+The option `--variants tmasac tmatd3 --scales 5M-2L` restricts the gallery to two variants at one scale. The `--include-hidden` flag adds optional presets to the default selection.
+
+The inspector can also generate reports independently of the gallery. The commands below save a separate report for each fixed scale.
 
 ```bash
 swarmbots-inspect-policies --model-scale 5M-2L --output-dir docs/policy_parameters/generated/5M-2L
@@ -25,7 +27,7 @@ swarmbots-inspect-policies --model-scale 10M-4L --output-dir docs/policy_paramet
 swarmbots-inspect-policies --model-scale 10M-5L --output-dir docs/policy_parameters/generated/10M-5L
 ```
 
-The inspector's exports include actual module/layer dimensions, role and processing breakdowns, CSV tables, a Markdown report, and a compressed JSON audit. Custom inspections stay in their chosen output directory. The diagram generator measures WallEasy policies and saves reports for exactly the requested variants and scales; it never reads previous reports as inputs.
+Each output directory contains a Markdown report, CSV tables and a compressed JSON file. The report groups parameters by the role of each module in the policy and by the operations it performs.
 
 ## Inspect policy parameters
 
@@ -34,12 +36,25 @@ swarmbots-inspect-policies SwarmBots-WallEasy-v0 --output-dir docs/policy_parame
 swarmbots-inspect-policies SwarmBots-POWallMedium-v0 --variants tmasac tmasac__slstm tmasac__lstm
 ```
 
-The tool instantiates every core preset by default, using the same policy factory as training, without allocating a trainer, replay buffer, or optimizer. It reports actor, critic, shared encoder, next-observation prediction (NOP), frozen target copies, and other parameters. Detailed component tables separate recurrent temporal modules, critic encoders/Q heads, and NOP projections/transition/prediction heads. Shared parameters count once; buffers are excluded. CPU execution and eager modules are the defaults.
+The first command measures all core presets on WallEasy and saves the results. The second compares three TMASAC variants on PO Wall Medium. By default, the inspector runs on the CPU in eager mode. It uses the same policy factory as training without allocating a trainer, replay buffer or optimizer.
 
-The main-policy processing comparison excludes NOP and targets. It splits MLPs, standalone linear projections, attention, recurrent modules, normalization, embeddings, and other parameters, by actor, critic, and shared encoder. **MLP + linear** includes transformer feed-forward blocks, SwiGLU gates, observation/latent projections, and action/value heads. Attention's Q/K/V/output projections and complete recurrent modules (including input/gate projections) count in their respective categories. This affine budget helps compare processing capacity across variants; it does not measure FLOPs or effective capacity.
+The inspector counts shared parameters once and excludes buffers. It reports separate totals for the actor, critic, shared encoder, next-observation prediction (NOP), frozen target networks and any remaining parameters. The component tables distinguish recurrent modules, critic encoders and Q heads, as well as the projections, transition model and prediction heads used for NOP.
 
-The **Trainable − NOP** column counts the trainable total minus trainable NOP parameters. It excludes all frozen parameters, including target networks. The **Online total** in the processing comparison excludes NOP and targets but can include other frozen main-policy parameters.
+The processing tables exclude NOP and target networks. For the actor, critic and shared encoder, they classify parameters by operation. **MLP + linear** combines multilayer perceptrons and standalone linear projections. It includes transformer feed-forward blocks, SwiGLU gates, observation and latent projections, and action and value heads.
 
-Scale names describe feed-forward reference budgets. In `mappo__shared`, `mat_ind__shared` and `mat_qcx__shared`, add the private actor and shared encoder counts to obtain the complete inference count. The two-block feed-forward MAT-QCX decoder uses a narrower encoder FF branch than the one-block recurrent version. Fixed TMASAC LSTM/sLSTM layouts use different memory widths to match complete main counts. The [comparability reference](model_scale.md#comparability-limits) identifies matched components and remaining differences.
+Query, key, value and output projections count toward attention. Recurrent modules include their input and gate projections. The tables also list normalization, embeddings and other parameters separately. These counts describe how the model allocates parameters across operations. Computational cost in FLOPs and effective model capacity require separate measurements.
 
-`--include-hidden` adds the NOP controls and gated Deep Set presets to the default core sweep. `--output-dir` saves `layer_layout.csv` with actual module dimensions and parameter counts, a Markdown report, summary and component CSVs, `processing.csv` (processing counts by role), `processing_components.csv` (classified modules), and losslessly compressed `counts.json.gz` with resolved hyperparameters and task shapes. Read the JSON using `json.load(gzip.open(path, "rt", encoding="utf-8"))`. Use `--model-scale "5M-2L NOP1M"` to select the fixed layout, `--model-scale custom` for explicit widths, `--no-nop`, or JSON `--policy-kwargs`, `--scenario-kwargs`, and `--env-kwargs` to match custom settings. Parameter counts depend on the task's observation/action shapes; use the same task and overrides when comparing model scales.
+**Trainable − NOP** subtracts trainable NOP parameters from the trainable total. It excludes all frozen parameters, including target networks. **Online total** excludes NOP and target networks but can include other frozen main-policy parameters.
+
+Scale names refer to feed-forward models. In `mappo__shared`, `mat_ind__shared` and `mat_qcx__shared`, inference uses both the private actor and the shared encoder. Their counts sum to the total for inference.
+
+Two architectural differences affect comparisons with recurrent models. Feed-forward MAT-QCX has two decoder blocks and narrower feed-forward layers in the encoder than the recurrent version, which has one decoder block. Fixed TMASAC layouts use different memory widths for LSTM and sLSTM to keep the total main-policy counts similar. The [comparability reference](model_scale.md#comparability-limits) identifies which components match across methods.
+
+The inspector accepts `--include-hidden` to add the NOP controls and gated Deep Set presets. The option `--model-scale "5M-2L NOP1M"` selects a fixed layout, while `--model-scale custom` allows explicit widths. The flag `--no-nop` disables prediction. The options `--policy-kwargs`, `--scenario-kwargs` and `--env-kwargs` accept JSON settings for custom configurations.
+
+With `--output-dir`, the inspector saves the Markdown report and the following data files.
+
+- `counts.csv` and `components.csv` summarize the policy and its components.
+- `layer_layout.csv` records module dimensions and parameter counts.
+- `processing.csv` groups processing counts by role. `processing_components.csv` lists the classification of each module.
+- `counts.json.gz` contains the complete results, including resolved hyperparameters and task shapes. Python reads the compressed file with `json.load(gzip.open(path, "rt", encoding="utf-8"))`.

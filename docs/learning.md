@@ -1,10 +1,12 @@
 # Baseline reinforcement learning algorithms
 
-SwarmBots includes a suite of PPO, MAPPO, MAT, SAC, DDPG, and TD3-based learners for training policies and comparing multi-agent architectures. The suite spans centralized and decentralized actors, attention and Deep Set communication, recurrent memory, and optional next-observation prediction (NOP). Fixed model-size tiers support comparisons across these choices; the [comparison reference](policy_parameters/model_scale.md#experimental-comparisons) describes matched components and remaining differences.
+SwarmBots includes baseline learners based on PPO, MAPPO, MAT, SAC, DDPG, and TD3. Their presets support comparisons of centralized and decentralized actors, attention and Deep Set communication, recurrent memory, and optional next-observation prediction (NOP). Fixed model sizes help control for parameter count across architectures. The [comparison reference](policy_parameters/model_scale.md#experimental-comparisons) identifies which components match and which differences remain.
 
-`swarmbots.learn` provides training presets, checkpoint continuation, evaluation adapters, and recording helpers. The presets are starting configurations, not published reference scores or required benchmark settings. The [runnable examples](../examples/README.md) combine training, evaluation, and recording in one script. Custom algorithms use the separate [benchmark Python API](api.md).
+The `swarmbots.learn` package provides training presets, checkpoint continuation, evaluation adapters, and recording helpers. Presets serve as starting configurations for experiments. They carry no published reference scores, and the benchmark requires no particular preset. The [runnable examples](../examples/README.md) combine training, evaluation, and recording in one script. Custom algorithms can use the separate [benchmark Python API](api.md).
 
 ## Train a policy
+
+After [installation](../README.md#install), the following example trains a MAPPO policy on Wall Easy in 1,024 parallel worlds.
 
 ```python
 from swarmbots.learn import train
@@ -19,13 +21,13 @@ trainer = train(
 )
 ```
 
-Run this after [installation](../README.md#install). `total_timesteps` counts transitions across all parallel worlds: one step with the default 1,024 worlds adds 1,024 transitions. A short run checks the workflow; reaching good performance may need a larger budget and tuning.
+`total_timesteps` counts transitions across all parallel worlds. At the default of 1,024 worlds, each vector step adds 1,024 transitions. This short run checks the training workflow. Improving policy performance may require a larger training budget and hyperparameter tuning.
 
-`train` saves logs and checkpoints when `run_dir` is set and closes the simulator when it finishes. The returned trainer retains the learned policy and observation-normalization statistics for evaluation. Choose a separate run directory for each experiment.
+When `run_dir` is set, `train` saves logs and checkpoints there. A separate directory for each experiment keeps these outputs distinct. At the end of training, the function closes the simulator and returns a trainer that retains the learned policy and observation normalization statistics for evaluation.
 
 ## Select a variant and task
 
-The training helpers accept every [registered task](scenarios.md). `list_variants()` returns the available policy names:
+The training helpers accept every [registered task](scenarios.md). The function `list_variants()` returns the available policy names.
 
 ```python
 from swarmbots.learn import list_variants
@@ -49,17 +51,19 @@ print(list_variants())
 | `tmasac`, `tmasac_dec` | SAC with transformer or decentralized actors and transformer critics |
 | `tmasac__lstm`, `tmasac__slstm` | TMASAC with recurrent memory |
 
-A decentralized actor uses its own agent's local observations and the public task observations. Other actors can combine public observations across agents. All evaluated actors exclude privileged fields.
+A decentralized actor bases each agent's action on that agent's local observations and the public task observations. Other actors can combine public observations across agents. All evaluated actors exclude privileged fields.
 
-In the three `__shared` presets, the policy, value and next-observation prediction losses update the same public encoder. The critic receives these features together with public global observations and privileged fields. In `mappo__shared`, the encoder applies the same network to each agent separately. Only the training branches can combine information across agents. The action head has no attention or pooling.
+In the three `__shared` presets, the policy, value, and next-observation prediction losses update the same public encoder. The critic receives the encoded features, public global observations, and privileged fields.
 
-`list_variants(include_hidden=True)` also lists NOP-disabled controls and gated Deep Set presets (`maddpg__gated_deepset_critic`, `matd3__gated_deepset_critic`, and `masac__gated_deepset_critic`) for architecture comparisons. Training and recording commands accept these exact names.
+In `mappo__shared`, the encoder applies the same network to each agent separately. Only the training branches can combine information across agents. The action head uses neither attention nor pooling.
+
+For architecture comparisons, `list_variants(include_hidden=True)` also lists controls with NOP disabled and presets with gated Deep Set critics (`maddpg__gated_deepset_critic`, `matd3__gated_deepset_critic`, and `masac__gated_deepset_critic`). Training and recording commands accept these exact names.
 
 The [references guide](references.md) maps learners to their original papers. The [method differences](#differences-from-the-original-multi-agent-methods) explain how these adaptations affect comparisons with original implementations.
 
 ## Training defaults
 
-The Python helper and the runnable example use different workload defaults:
+The Python helper and the runnable example share a default policy and hardware configuration. They differ in training budget and in whether evaluation and recording run automatically.
 
 | Setting | `train(...)` | `examples/train_policy.py` |
 | --- | --- | --- |
@@ -72,17 +76,19 @@ The Python helper and the runnable example use different workload defaults:
 | Policy compilation | Disabled | Disabled |
 | Evaluation and videos | Separate evaluation and recording helpers | One evaluation seed, then two videos |
 
-Training is designed for high CUDA parallelism, with 1,024 parallel worlds as the recommended starting configuration. Small CPU workloads serve execution checks and debugging.
+The recommended starting configuration uses 1,024 parallel worlds on CUDA. Small CPU workloads are useful for checking execution and debugging.
 
-Tasks normally have a 500-control-step episode limit. Training evenly spaces the first episode endings across that limit, with either `floor(num_envs / episode_length)` or `ceil(num_envs / episode_length)` scheduled endings per step. For 1,024 worlds and 500 steps, this gives two or three endings per step. Subsequent episodes use the full limit; early success or failure can change their spacing. Evaluation and recording start with full episodes.
+Most tasks limit episodes to 500 control steps. At the start of training, the trainer staggers the first episode deadlines evenly across this limit. It schedules either `floor(num_envs / episode_length)` or `ceil(num_envs / episode_length)` endings per step. With 1,024 worlds and a 500-step limit, two or three first episodes are due to end at each step.
+
+Subsequent episodes use the full limit. Early successes or failures can alter the spacing between episode endings. Evaluation and recording use the full episode limit from the start.
 
 CUDA environments compile tensor operations by default, independently of policy compilation. The [GPU setup guide](gpu_setup.md) covers the compiler prerequisites for ordinary CUDA runs.
 
-SAC, DDPG, and TD3 collect at least 10,000 transitions before learning starts. Recurrent presets use random actions for at least one full burn-in and learning sequence per environment. With the default 1,024 worlds, 32 burn-in steps and 64 learning steps, this covers 98,304 transitions. Early random actions or missing losses during this warmup are expected.
+SAC, DDPG, and TD3 collect at least 10,000 transitions before the first learning update. Recurrent presets use random actions for at least one full sequence of burn-in and learning steps per environment. With the default 1,024 worlds, 32 burn-in steps, and 64 learning steps, this warmup covers 98,304 transitions. During warmup, the policy may take random actions and the logs may omit losses.
 
 ## Model scale
 
-The `model_scale` argument selects a fixed layout; `model_scale="2.5M"` selects the smallest tier:
+The `model_scale` argument selects a fixed network layout. For example, `model_scale="2.5M"` selects the smallest tier.
 
 | Short name | Intended main-policy budget | Auxiliary prediction budget |
 | --- | --- | --- |
@@ -93,21 +99,23 @@ The `model_scale` argument selects a fixed layout; `model_scale="2.5M"` selects 
 | `10M-4L` | 10 million, with four encoder blocks | 2 million |
 | `10M-5L` | 10 million, with five encoder blocks | 2 million |
 
-Depth labels count blocks in each encoder. A shared policy with a `2L` layout has two public encoder blocks followed by two private critic blocks on its value path. Feed-forward MAT-QCX uses two autoregressive decoder blocks at every fixed scale. Its narrower encoder feed-forward layers keep the overall actor size close to the previous one-block layout. See the [fixed-layout reference](policy_parameters/model_scale.md) for dimensions and allocation rules.
+Depth labels count blocks in each encoder. For example, a shared policy with a `2L` layout computes the value estimate using two public encoder blocks followed by two private critic blocks.
 
-NOP means **next-observation prediction**, an auxiliary training objective enabled by default in the core presets. MAT and MAPPO with independent encoders train NOP from critic features. The `__shared` presets and plain PPO train it from the shared features before the actor and critic heads. Setting `use_nop=False` disables prediction while preserving the main architecture and any sharing between the actor and critic.
+Feed-forward MAT-QCX uses two autoregressive decoder blocks at every fixed scale. Narrower feed-forward layers in the encoder keep the actor's parameter count close to that of the previous one-block layout. The [fixed-layout reference](policy_parameters/model_scale.md) gives the dimensions and parameter allocation rules.
 
-Default targets include public local observations and public global scalars and rotations, such as payload poses and task goals. Inactive MultiPayloadGoal records are excluded from global losses using their payload-active flags. Adding global predictors changes NOP checkpoint shapes for tasks with public global observations; checkpoints require the matching target configuration.
+The core presets enable **next-observation prediction** (NOP) as an auxiliary training objective by default. MAT and MAPPO with independent encoders predict observations from critic features. The `__shared` presets and plain PPO use the shared features that precede the actor and critic heads. Setting `use_nop=False` disables prediction while preserving the main architecture and any sharing between the actor and critic.
 
-NOP predicts per-step scalar, angle, and rotation changes; binary targets predict next-state flags. PPO scalar deltas use the prediction origin's normalization frame so changing statistics do not create artificial motion. Angle targets require defined connector twists at both endpoints. Custom scalar losses with per-target payload masks must return unreduced losses, such as `nn.MSELoss(reduction="none")`.
+By default, the model predicts public local observations as well as public global scalars and rotations, such as payload poses and task goals. In MultiPayloadGoal, payload activity flags exclude inactive records from global losses. For tasks with public global observations, adding global predictors changes the shapes of the NOP tensors in checkpoints. Loading a checkpoint therefore requires the same target configuration.
 
-The scale names describe approximate feed-forward budgets, not exact counts or GPU memory requirements. Recurrent memory and optional gates add parameters; targets and optimizer state need additional memory. A smaller model scale reduces model and optimizer memory while retaining parallel collection.
+NOP predicts per-step changes in scalars, angles, and rotations. For binary targets, it predicts the next state of each flag. PPO computes scalar changes in the normalization frame at the start of the prediction so that changes in normalization statistics do not introduce artificial motion. Angle targets require defined connector twists at both endpoints. Custom scalar losses with per-target payload masks must return unreduced losses, such as `nn.MSELoss(reduction="none")`.
 
-`model_scale=None` (CLI: `--model-scale custom`) enables custom widths; fixed scales take precedence over width overrides. The [model layouts](policy_parameters/model_scale.md) and [parameter inspection guide](policy_parameters/README.md) cover detailed comparisons.
+The scale names approximate the number of feed-forward parameters. Exact counts and GPU memory requirements also depend on the configuration. Recurrent memory and optional gates add parameters, and targets and optimizer state require additional memory. A smaller scale reduces model and optimizer memory while retaining parallel collection.
+
+Custom widths take effect with `model_scale=None` or the CLI option `--model-scale custom`. Fixed scales take precedence over width overrides. The [model layouts](policy_parameters/model_scale.md) and [parameter inspection guide](policy_parameters/README.md) provide detailed comparisons.
 
 ## Customize training
 
-Pass common settings directly and learner settings through `algorithm_kwargs`:
+The example below trains MAT-QCX on PO Wall Medium with a smaller model and NOP disabled. Common settings go directly to the training helper. The `algorithm_kwargs` argument specifies learner settings such as the learning rate.
 
 ```python
 from swarmbots.learn import train
@@ -136,29 +144,39 @@ trainer = train(
 | `scenario_kwargs`, `env_kwargs`, `episode_length` | Custom task or simulator settings; report these as custom variants |
 | `compile_modules=True` | Policy compilation after checking [GPU setup](gpu_setup.md) |
 
-PPO, SAC, and TD3 accept different learner options. The [recurrent TD3 example](../examples/README.md#train-recurrent-td3) supplies the recurrent actor and replay settings.
+Learner options differ across PPO, SAC, and TD3. The [recurrent TD3 example](../examples/README.md#train-recurrent-td3) specifies the recurrent actor and replay settings.
 
-The PPO presets collect four vector steps per rollout by default. To request a total across all worlds, import `StepsRolloutMode` from `swarmbots.learn.algos.ppo.ppo` and pass `algorithm_kwargs={"rollout_mode": StepsRolloutMode(n)}`. Collection rounds the requested `n` transitions up to a whole vector step. With `sampler_config=None`, the default feed-forward minibatch spans the collected rollout, and the default recurrent sequence spans the collected steps per world. A supplied sampler config takes precedence.
+PPO presets collect four vector steps per rollout by default. To specify a total transition count across all worlds, import `StepsRolloutMode` from `swarmbots.learn.algos.ppo.ppo` and pass `algorithm_kwargs={"rollout_mode": StepsRolloutMode(n)}`. Collection rounds the requested `n` transitions up to a whole vector step.
 
-Off-policy default batches target 1,024 learning positions independently of environment count and rollout length. Feed-forward learners sample 1,024 transitions; recurrent learners divide this budget by their effective `learning_steps`, rounding up to at least one whole sequence. The default 64-step learning horizon therefore uses 16 sequences per update. An explicit `algorithm_kwargs={"batch_size": ...}` overrides this default and counts transitions for feed-forward learners or sequences for recurrent learners. Burn-in adds computation outside the scored learning-position budget.
+With `sampler_config=None`, the default feed-forward minibatch covers the entire rollout. The default recurrent sequence covers the steps collected in a single world. An explicit sampler configuration takes precedence.
 
-`algorithm_kwargs={"replay_exposure": 8.0}` sets average scored replay uses per new transition after learning starts, replacing the constructor's `gradient_steps` setting. Each collection cycle performs `replay_exposure × collected_transitions / learning_positions_per_batch` updates; this must be a positive whole number. The default 1,024 worlds, one-step collection, and 1,024-position batch give eight updates. If fewer worlds produce fractional updates, increase `num_envs` to a compatible workload. Burn-in, separate NOP batches, and actor/target delays are outside this ratio; individual transitions need not receive equal replay uses.
+Off-policy learners target 1,024 learning positions per batch by default, independent of the number of environments and the rollout length. Feed-forward learners sample 1,024 transitions. Recurrent learners divide the budget by the effective `learning_steps` and round up to at least one whole sequence. The default 64-step learning horizon therefore yields 16 sequences per update.
 
-All registered learning presets default to `gamma=0.99`. At the default 0.03-second control interval, the effective discount horizon is about 100 steps or three seconds. Set `algorithm_kwargs={"gamma": ...}` to override the discount for both the learner and reward normalization when enabled.
+An explicit `algorithm_kwargs={"batch_size": ...}` overrides the default. The batch size counts transitions for feed-forward learners and sequences for recurrent learners. Burn-in adds computation without contributing to the number of learning positions scored.
 
-Changes to `PPO.gamma` or `PPO.gae_lambda` take effect when the next rollout computes advantages and returns. With PopArt disabled, the reward-normalization wrapper estimates reward scale using its own discount, initialized from the construction settings.
+The setting `algorithm_kwargs={"replay_exposure": 8.0}` replaces the constructor's `gradient_steps` setting. After learning begins, it specifies an average of eight scored replay uses per new transition. Each collection cycle performs `replay_exposure × collected_transitions / learning_positions_per_batch` updates. The result must be a positive whole number.
 
-Off-policy observation and reward statistics adapt throughout training. Replay and transition histories remain raw; rollout inputs and sampled transitions, burn-in, and NOP windows use current normalization statistics. Sampling does not update statistics. Checkpoint continuation resumes their adaptation, while evaluation uses frozen statistics. Recurrent burn-in reduces the mismatch caused by changing policy weights and normalization, but remains an approximation.
+The default configuration collects one step from each of 1,024 worlds and uses batches of 1,024 positions, yielding eight updates per cycle. If a smaller workload produces a fractional update count, increasing `num_envs` to a compatible value resolves it. The ratio excludes burn-in, separate NOP batches, and actor and target update delays. Individual transitions may be replayed different numbers of times.
+
+All registered learning presets default to `gamma=0.99`. At the default control interval of 0.03 seconds, the effective discount horizon is about 100 steps, or three seconds. Setting `algorithm_kwargs={"gamma": ...}` at construction overrides the discount for the learner and for reward normalization when enabled.
+
+Changes to `PPO.gamma` or `PPO.gae_lambda` take effect when the next rollout computes advantages and returns. With PopArt disabled, the reward normalization wrapper estimates the reward scale using its own discount, set at construction.
+
+Off-policy learners update observation and reward statistics throughout training. Replay buffers and transition histories store raw values. Rollout inputs, sampled transitions, burn-in, and NOP windows all use the current normalization statistics. Sampling leaves those statistics unchanged.
+
+The statistics continue to adapt when training resumes from a checkpoint and remain frozen during evaluation. Recurrent burn-in reduces the mismatch caused by changes in policy weights and normalization but only approximates the corresponding recurrent state.
 
 SAC replay diagnostics describe the last minibatch of each training iteration. Action summaries use the stored actions. State-dependent statistics use the current policy at the start of each sampled transition and include only active agents at valid learning positions.
 
 For the default Gaussian policy, `replay_std0` summarizes predicted standard deviations and `replay_act0_ent_normal` measures entropy before the tanh transform. With gSDE, `replay_std0` summarizes the standard deviation parameters of the exploration noise matrix across latent features and actions. Entropy still depends on the state.
 
-Custom environments accept one `TorchFeatureWiseObsNormWrapper` per observation key; combine feature groups for the same key in that wrapper. Normalization compiles by default on CUDA. Setting `compile_tensor_operations=False` on a participating wrapper keeps the combined pass eager; CPU normalization is always eager.
+Custom environments accept one `TorchFeatureWiseObsNormWrapper` per observation key, so all feature groups for a given key share a wrapper. On CUDA, normalization compiles by default. Setting `compile_tensor_operations=False` on a participating wrapper keeps the combined pass in eager mode. CPU normalization always runs in eager mode.
 
-Recurrent SAC/TD3 replay supports at most one time-limit truncation per learning sequence. Training requires `episode_length >= learning_steps`; shorter limits fail before environment construction. A shorter learning horizon requires an explicit `learning_steps` override and a compatible `temporal_state_store_interval`. Burn-in is excluded from this restriction, and genuine terminations do not count as time-limit truncations. Other sources of early truncation can still make individual windows ineligible.
+Recurrent SAC and TD3 allow at most one time-limit truncation per replayed learning sequence. Training requires `episode_length >= learning_steps`. A shorter episode limit raises an error before environment construction. Reducing the learning horizon requires an explicit `learning_steps` override and a compatible `temporal_state_store_interval`.
 
-`make_training` shares these defaults across SAC, DDPG and TD3 presets, including hidden controls:
+The truncation limit excludes burn-in, and genuine terminations do not count as time-limit truncations. Other sources of early truncation can still make individual windows ineligible.
+
+The `make_training` helper applies the following defaults to all SAC, DDPG, and TD3 presets, including hidden controls.
 
 | Setting | Shared off-policy default |
 | --- | --- |
@@ -172,21 +190,25 @@ Recurrent SAC/TD3 replay supports at most one time-limit truncation per learning
 | Replay capacity per environment | Twice the episode length, enlarged for learning starts, batch positions and recurrent segment storage |
 | NOP when enabled | Three-step prediction, loss coefficient `0.1`, reusing the critic replay batch |
 
-All SAC presets use automatic temperature tuning with initial coefficient `0.05`. Within each world, SAC averages log probabilities over active agents. The `"auto_0.1"` setting gives a target entropy of `-0.1 × D` where `D` is the action dimension of one agent, so the target is independent of swarm size. The temperature optimizer uses the base actor/critic learning rate throughout actor/critic warmup. Actor and target evaluation each sample one action, and actor, temperature and target updates occur every critic update. DDPG and TD3 use exploration noise `0.1`. TD3 retains a two-update actor/target delay and target smoothing noise `0.2`, clipped at `0.5`. DDPG uses one critic and updates its actor and targets on every critic update. SAC and DDPG use unsmoothed target actions.
+All SAC presets tune the temperature automatically from an initial coefficient of `0.05`. Within each world, SAC averages log probabilities over active agents. The `"auto_0.1"` setting gives a target entropy of `-0.1 × D`, where `D` is the action dimension of one agent. The target is therefore independent of swarm size.
 
-SAC, DDPG and TD3 average the main critic loss across Q heads before adding NOP. The common auxiliary coefficient therefore has the same relative scale for single and twin critics.
+During learning-rate warmup for the actor and critic, the temperature optimizer uses their base learning rate. SAC samples one action for actor evaluation and one for target evaluation. Every critic update includes an actor, temperature, and target update.
 
-Recurrent SAC and TD3 share 32 burn-in steps, 64 learning steps, and temporal-state snapshots every 16 steps stored in float16. Their minimum history requirement can delay the first update. Matching batch positions does not match temporal correlation or compute; [experimental comparison details](policy_parameters/model_scale.md#experimental-comparisons) describe these differences. PPO/MAT retain their on-policy rollout, epoch and learning-rate schedules.
+DDPG and TD3 both use exploration noise of `0.1`. TD3 updates the actor and targets every two critic updates and uses target smoothing noise of `0.2`, clipped at `0.5`. DDPG uses one critic and updates its actor and targets on every critic update. Both SAC and DDPG use unsmoothed target actions.
 
-Gated Deep Set presets gate the critic encoder and keep their Q heads ungated by default. `policy_kwargs={"critic_deepset_head_gating": True}` enables Q-head reception gates independently for architecture ablations; the same setting works with ordinary Deep Set and transformer off-policy presets.
+SAC, DDPG, and TD3 average the main critic loss across Q heads before adding the NOP loss. This gives the auxiliary coefficient the same relative scale for single and twin critics.
+
+Recurrent SAC and TD3 use 32 burn-in steps and 64 learning steps. They store temporal state snapshots in float16 every 16 steps. Collecting the required history can delay the first update. Even with equal numbers of learning positions, batches can differ in temporal correlation and computational cost. The [experimental comparison details](policy_parameters/model_scale.md#experimental-comparisons) describe these differences. PPO and MAT retain their on-policy rollout, epoch, and learning-rate schedules.
+
+By default, the gated Deep Set presets apply gates to the critic encoder and leave the Q heads ungated. For architecture ablations, `policy_kwargs={"critic_deepset_head_gating": True}` independently enables reception gates on the Q heads. This setting also applies to ordinary Deep Set and transformer off-policy presets.
 
 ### Recurrent layer settings
 
 For custom recurrent MAT-IND and MAT-QCX models, `rmat_actor_d_model` sets actor width independently of the critic. `rmat_actor_transformer_ff_config` and `rmat_actor_inter_module_mlp` configure the actor's feed-forward layers.
 
-`policy_kwargs` accepts shared temporal defaults through `rmat_temporal_model_cls` and `rmat_temporal_model_config`. Recurrent MAT and TD3 critics can override these independently with `rmat_critic_temporal_model_cls` and `rmat_critic_temporal_model_config`. An omitted critic override inherits the corresponding shared setting. A single class or config applies to every layer; a per-layer sequence must match that encoder's resolved depth.
+In `policy_kwargs`, the options `rmat_temporal_model_cls` and `rmat_temporal_model_config` set shared defaults for the temporal layers. Recurrent MAT and TD3 critics can override these defaults independently with `rmat_critic_temporal_model_cls` and `rmat_critic_temporal_model_config`. Each omitted critic option inherits the corresponding shared setting. A single class or configuration applies to every layer. A sequence of per-layer settings must match the encoder's resolved depth.
 
-Fixed-scale MAT actors and critics have matching depths. At `5M-2L`, both have two recurrent layers, and independent config sequences take this form:
+Fixed-scale MAT actors and critics have matching depths. At `5M-2L`, both have two recurrent layers. The example below specifies a separate configuration for each layer of each network.
 
 ```python
 from swarmbots.learn.algos.r_mat.temporal_sequence_model import LSTMTemporalSequenceModelConfig
@@ -203,11 +225,11 @@ policy_kwargs = {
 }
 ```
 
-Per-layer class sequences follow the same rule, with a matching config type for each selected temporal model. A TMASAC temporal stack containing sLSTM uses the scale's sLSTM memory width, including mixed and per-layer class sequences. These widths support both the default four heads and an explicit eight-head configuration; other head counts must divide the selected memory width.
+A sequence of per-layer classes follows the same rule. Each configuration must match the selected temporal model. If any layer in a TMASAC temporal stack uses sLSTM, the stack uses the scale's sLSTM memory width. This also applies to mixed and per-layer class sequences. The widths support both the default four heads and an explicit eight-head configuration. Any other head count must divide the selected memory width.
 
 ### Logging levels
 
-The default console output is `minimal`; persisted CSV/W&B metrics use `full`. Select them independently through `learn_kwargs`:
+The default logging level is `minimal` for the console and `full` for CSV and W&B metrics. The `learn_kwargs` argument sets these levels independently.
 
 ```python
 learn_kwargs = {
@@ -224,29 +246,33 @@ learn_kwargs = {
 
 Console labels include `steps` (environment transitions), `ret` (return moving average), `succ%` (success moving average in percent), `lr` (learning rate), and `fps` (throughput). Fields appear only when available. Tasks without a success condition do not produce success scores.
 
-For custom console selection, `logging_console_keys` accepts metric names; `[]` silences metric rows and `None` shows all metrics. Persisted fields keep their original names. The [plotting guide](log_plotting.md) covers CSV column listing and charts.
+For a custom selection of console metrics, `logging_console_keys` accepts a list of metric names. An empty list (`[]`) suppresses metric rows, and `None` shows all metrics. Saved metrics retain their original names. The [plotting guide](log_plotting.md) explains how to list CSV columns and plot the results.
 
-Buffered success rates pool the episodes that reported an outcome. Each reported rate includes its episode count in `ep_success_rate__n`, including in the reduced persistence profiles. Windows with no reported outcomes leave both fields empty. Scenario episode counts include every completed episode for that scenario.
+Buffered success rates pool only episodes that report an outcome. The field `ep_success_rate__n` gives the number of episodes contributing to each rate, even at reduced logging levels. If a window contains no reported outcomes, both fields remain empty. Scenario episode counts include every completed episode for that scenario.
 
 PPO's iteration-level clip fraction and approximate KL use all valid likelihood ratios evaluated during the iteration. Minibatches with fewer valid ratios contribute proportionally less. KL early stopping still checks each minibatch before its optimizer step. The automatic learning-rate controller uses the pooled clip fraction.
 
 W&B and interactive prompts are optional. In a checkout, install them with `uv sync --extra wandb --extra prompt`. In an application project, use `uv add "swarmbots[wandb,prompt]==0.1.0a5"`. W&B starts only when explicitly configured through logging options.
 
-The interactive prompt is read-only. Available inspections include `show_hps`, `show_id`, `show_run_path`, `pid`, `show_rw`, `eta`, and `record_status`; semicolons separate multiple names. The Python equivalent is `trainer.execute_command("show_hps")`, which returns whether the inspection succeeded. Runtime commands cannot change settings, pause or stop training, save checkpoints, or start recordings. Construction options define the training configuration; Python APIs provide checkpoint saving and recording.
+The interactive prompt accepts read-only commands, including `show_hps`, `show_id`, `show_run_path`, `pid`, `show_rw`, `eta`, and `record_status`. Semicolons separate multiple commands. The Python equivalent, `trainer.execute_command("show_hps")`, returns whether the inspection succeeded.
 
-Run metadata is written before the first update. Runs created with `make_training` or `train` retain the training seed and construction options, resolved environment/scenario settings, policy and algorithm settings, and source revision. Source provenance includes the Git commit, dirty flag and a content hash of uncommitted tracked and untracked files; installations without an available Git checkout record an unknown revision. A dirty-source hash identifies the source state but does not replace preserving that checkout.
+Runtime commands cannot change settings, pause or stop training, save checkpoints, or start recordings. Construction options define the training configuration. The Python API provides checkpoint saving and recording.
+
+Before the first update, runs created with `make_training` or `train` record the training seed, construction options, resolved environment and scenario settings, policy and algorithm settings, and source revision.
+
+Source metadata includes the Git commit, a flag indicating uncommitted changes, and a content hash covering those changes in tracked and untracked files. Installations without a Git checkout record an unknown revision. The hash identifies the source state, but reproducing it requires preserving the modified checkout.
 
 ## Action distributions
 
-PPO/MAT presets use Signed-Magnitude Beta (`sign_magnitude_beta`) by default. SAC presets use `predicted_std_gaussian`. DDPG/TD3 use deterministic actions with exploration noise during training.
+PPO and MAT presets use Signed-Magnitude Beta (`sign_magnitude_beta`) by default. SAC presets use `predicted_std_gaussian`. DDPG and TD3 use deterministic actions with exploration noise during training.
 
-`continuous_action_dist` selects the sampling distribution for distribution experiments. PPO supports `sign_magnitude_beta`, `gumbel_softmax_sign_magnitude_beta`, `beta`, `predicted_std_gaussian`, `gsde`, and `squashed_diag_gaussian`. SAC needs distributions with differentiable sampling; `gumbel_softmax_sign_magnitude_beta` provides its signed-magnitude counterpart. Checkpoint reconstruction requires the distribution used during training.
+The `continuous_action_dist` argument selects the sampling distribution. PPO supports `sign_magnitude_beta`, `gumbel_softmax_sign_magnitude_beta`, `beta`, `predicted_std_gaussian`, `gsde`, and `squashed_diag_gaussian`. SAC requires differentiable sampling. Its signed-magnitude option is `gumbel_softmax_sign_magnitude_beta`. Reconstructing a checkpoint requires the distribution used during training.
 
-PPO's entropy bonus is controlled by `algorithm_kwargs={"mc_ent_coef": 1e-3}` (the default); `0.0` disables it. SAC presets use automatic entropy-temperature tuning. DDPG/TD3 exploration is controlled by `algorithm_kwargs={"exploration_noise": 0.1}` (the default), and omitted during deterministic evaluation.
+PPO sets the entropy bonus with `algorithm_kwargs={"mc_ent_coef": 1e-3}` by default. A coefficient of `0.0` disables the bonus. SAC presets tune the entropy temperature automatically. For DDPG and TD3, the default exploration setting is `algorithm_kwargs={"exploration_noise": 0.1}`. Deterministic evaluation omits this noise.
 
 ## Continue a checkpoint
 
-Recreate the task, variant, model scale, NOP setting, action distribution, and architecture used for training:
+Continuing training requires the original task, variant, model scale, NOP setting, action distribution, and architecture. The example below resumes the Wall Easy run from a saved checkpoint.
 
 ```python
 from swarmbots.learn import train
@@ -262,31 +288,33 @@ trainer = train(
 )
 ```
 
-Replace the path with the actual checkpoint saved by the training run. Final checkpoints are named `model_<steps>_steps_final.pt`; the actual counter can pass the requested budget by a collection batch.
+Final checkpoint names follow the pattern `model_<steps>_steps_final.pt`. Because collection proceeds in batches, the saved counter can exceed the requested budget by a collection batch. The path in the example must match the file saved by the training run.
 
-`total_timesteps` is the final total counter, so resuming at one million with a target of two million adds about one million transitions. Loading requires the current checkpoint format and matching model settings. Checkpoints restore model parameters, counters, normalization, and optional optimizer state. When restoring the PPO optimizer, configure the same schedulers and automatic learning-rate controller settings used for training.
+`total_timesteps` specifies the target cumulative transition count. Resuming at one million transitions with a target of two million adds about one million transitions.
+
+Loading requires the current checkpoint format and matching model settings. Checkpoints restore model parameters, counters, normalization, and optional optimizer state. Restoring the PPO optimizer requires the original scheduler and automatic learning-rate controller settings.
 
 Three changes in `0.1.0a5` affect continuation of earlier runs.
 
-- **Feed-forward MAT-QCX.** Resume on the original code revision. Fixed scales now use two decoder blocks and narrower encoder feed-forward layers. Even at custom widths, building the actor before the critic changes the optimizer's parameter order. Recurrent MAT-QCX retains its one-block decoder and parameter order.
+- **Feed-forward MAT-QCX.** Earlier runs require the original code revision. Fixed scales now use two decoder blocks and narrower encoder feed-forward layers. Even at custom widths, building the actor before the critic changes the optimizer's parameter order. Recurrent MAT-QCX retains its one-block decoder and parameter order.
 - **Wall tasks with climb rewards.** A new [per-unit climb flag](scenarios.md#observation-contract) adds a privileged critic input. Checkpoints trained with the previous observation layout require the original task and critic layout.
-- **Discount.** The trainer keeps the discount set at construction when loading a checkpoint. For compatible runs that used the previous default of `0.995`, pass `algorithm_kwargs={"gamma": 0.995}` to `train` or `make_training`.
+- **Discount.** The trainer retains the discount set at construction when loading a checkpoint. For compatible runs that used the previous default of `0.995`, `algorithm_kwargs={"gamma": 0.995}` restores that setting in `train` or `make_training`.
 
 Full checkpoint loads restore SAC entropy temperature and adjustable auxiliary-loss coefficients even without optimizer state. Custom off-policy objectives also require the original per-target weights in `NextObsPredConfig`. Partial policy weight transfers retain the destination's NOP coefficients.
 
-Off-policy replay starts empty after loading. A checkpoint taken before the first optimizer update uses random actions until `learning_starts`; a trained policy refills replay with its usual exploration.
+Off-policy learners start with an empty replay buffer after loading. If the checkpoint predates the first optimizer update, the learner uses random actions until `learning_starts`. A trained policy refills the buffer with its usual exploration strategy.
 
-Return/success moving averages and best-model eligibility carry across training calls and checkpoint continuation. `learn(..., episode_return_ema_alpha=...)` sets the smoothing factor for both averages; the default is `0.01`.
+Moving averages of return and success, along with eligibility for best-model selection, persist across training calls and checkpoint continuation. The argument `learn(..., episode_return_ema_alpha=...)` sets the smoothing factor for both averages. The default is `0.01`.
 
-When rebuilding a trainer whose rollout warmup is unfinished, supply the original `rollout_warmup_steps_per_env`.
+If rollout warmup was incomplete at the time of the checkpoint, reconstructing the trainer requires the original `rollout_warmup_steps_per_env`.
 
-The `.pt` checkpoint is authoritative for saved counters and scores; the adjacent `.pt.json` is a quick-inspection summary.
+The `.pt` checkpoint is the authoritative source for saved counters and scores. The adjacent `.pt.json` file summarizes them for inspection.
 
-The Python API supports continuation in an existing run directory. The training example scripts require a fresh directory for each invocation. Checkpoints require matching architectures and observation layouts; matching a variant name alone is insufficient. The [layout versions](policy_parameters/model_scale.md) and [changelog](../CHANGELOG.md) record these changes.
+The Python API supports continuation in an existing run directory. The training example scripts require a fresh directory for each invocation. A matching variant name alone cannot establish compatibility. The architecture and observation layout must also match. The [layout versions](policy_parameters/model_scale.md) and [changelog](../CHANGELOG.md) document changes that affect compatibility.
 
 ## Evaluate a trained policy
 
-Use a fresh adapter to freeze normalization and handle recurrent state for each evaluation:
+Each evaluation uses a fresh adapter to freeze normalization statistics and manage recurrent state.
 
 ```python
 from swarmbots import evaluate_policy
@@ -304,13 +332,13 @@ result = evaluate_policy(
 print(result.mean_return, result.success_rate)
 ```
 
-The evaluation device selects where the simulation runs. The adapter transfers public observations to the actor's device, freezes observation statistics there on its first call, and returns actions to the simulator. The adapter shares the trained actor and preserves its training mode, so run evaluation after training or between updates.
+The evaluation device determines where the simulation runs. The adapter transfers public observations to the actor's device, freezes observation statistics there on the first call, and returns actions to the simulator. Because the adapter shares the trained actor and preserves its training mode, evaluation should run after training or between updates.
 
-This evaluates one seed. For a [complete benchmark report](benchmark_protocol.md), repeat with a fresh adapter at each seed `1000` through `1004` and aggregate the five results as in the [reporting example](api.md#five-seed-report). Include the checkpoint and architecture in `policy_metadata`, and the benchmark commit in `source_revision`.
+This call evaluates one seed. A [complete benchmark report](benchmark_protocol.md) requires a fresh adapter for each seed from `1000` through `1004`. The [reporting example](api.md#five-seed-report) shows how to aggregate the five results. The `policy_metadata` field identifies the checkpoint and architecture, and `source_revision` records the benchmark commit.
 
 ### Five-seed report from a saved checkpoint
 
-The first training script exits after its single-seed evaluation. The following standalone recipe loads the saved MAPPO checkpoint and writes `runs/first-mappo/benchmark_report.json` with all five protocol seeds, raw episodes, runtime metadata, and aggregate scores. Run it from the source checkout root after the [first training example](../examples/README.md#train-evaluate-and-record-a-preset):
+The [first training example](../examples/README.md#train-evaluate-and-record-a-preset) exits after evaluating one seed. The standalone script below runs from the source checkout root and loads the MAPPO checkpoint saved by that example. It writes `runs/first-mappo/benchmark_report.json` with results for all five protocol seeds, raw episode values, runtime metadata, and aggregate scores.
 
 ```python
 import json
@@ -370,21 +398,23 @@ output.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n", encoding
 print(output)
 ```
 
-The two-world trainer restores the policy and normalization; each evaluation uses a separate 256-world environment. This recipe performs no training updates. The report includes the restored training-step count, training seed and training source provenance from the original run metadata. Other checkpoints require their original task, variant, model scale, NOP, distribution, and architecture settings in `make_training`.
+The two-world trainer restores the policy and normalization statistics without performing any training updates. Each evaluation runs in a separate environment with 256 worlds. The report includes the training-step count restored from the checkpoint and the training seed and source revision from the original run metadata. For other checkpoints, `make_training` requires the original task, variant, model scale, NOP setting, distribution, and architecture.
 
-The evaluation revision identifies the checkout used for evaluation; the training source provenance identifies the original training checkout. These can differ when evaluation happens later.
+The evaluation revision identifies the checkout used to run the evaluation. The training revision identifies the checkout used to produce the checkpoint. These revisions may differ if the evaluation takes place later.
 
 ## Record a checkpoint
+
+The command below records three episodes from the Wall Easy checkpoint. The checkpoint path and policy settings must match the training run.
 
 ```bash
 swarmbots record SwarmBots-WallEasy-v0 --checkpoint runs/wall-easy/mappo/models/model_1000000_steps_final.pt --variant mappo__deepset_critic --episodes 3 --output recordings/mappo
 ```
 
-Use the actual checkpoint path and matching training settings. The Python equivalent is `swarmbots.learn.record_checkpoint(...)`. The [recording guide](recording.md) covers model-scale options, custom policies, and camera settings; [log plotting](log_plotting.md) covers learning curves.
+The Python equivalent is `swarmbots.learn.record_checkpoint(...)`. The [recording guide](recording.md) covers model scales, custom policies, and camera settings. The guide to [log plotting](log_plotting.md) explains how to plot learning curves.
 
 ## Custom training loops
 
-`make_training` exposes the learning loop for custom control. The caller must close its environment:
+`make_training` constructs the trainer without starting the learning loop. The caller controls when training runs and must close the environment afterward.
 
 ```python
 from swarmbots.learn import make_training
@@ -400,15 +430,15 @@ finally:
     trainer.env.close()
 ```
 
-`trainer.learn` accepts one positive integer budget. Use `max_total_timesteps` for an absolute target or `additional_timesteps` for a further number of transitions from the current counter. A rollout can carry the counter past either target.
+`trainer.learn` requires one positive integer budget. The `max_total_timesteps` argument specifies an absolute target, while `additional_timesteps` specifies how many transitions to add to the current count. A rollout can carry the count past either target.
 
-A `ScheduledEvaluationHook` evaluates the latest milestone reached by a completed rollout. After a recoverable hook failure, retry `learn` with the same trainer, hooks, and absolute target; completed training updates are retained.
+A `ScheduledEvaluationHook` evaluates the latest milestone reached by a completed rollout. After a recoverable hook failure, retrying `learn` with the same trainer, hooks, and absolute target preserves completed training updates.
 
 The included collectors handle active-agent masks, terminal observations, and immediate autoreset. The [episode-handling guide](api.md#episode-lifecycle) and [standalone PPO example](../examples/README.md#train-without-the-included-learning-framework) cover independent learners.
 
 ## Differences from the original multi-agent methods
 
-These learners adapt the original algorithms to SwarmBots' cooperative team objective. The following choices affect comparisons with original implementations:
+The SwarmBots learners adapt the original algorithms to a cooperative team objective. Three design choices affect comparisons with the original implementations.
 
 - MAPPO and MAT, including `mat_orig`, estimate one shared team value per world instead of separate per-agent values.
 - MADDPG/MATD3 use team critics. Their shared actor updates all active agents' current actions jointly through the team critic, so gradients flow through the entire joint action.

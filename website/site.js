@@ -218,8 +218,8 @@ async function setupPairs() {
     button.addEventListener("click", () => show(size));
     buttons.append(button);
   }
-  byId("matched").textContent = "For each task and swarm size, the evaluation comprised " + total.toLocaleString("en-US") +
-    " paired trials. All three policies used the same " + study.episodes_per_seed + " initial conditions in both modes.";
+  byId("matched").textContent = "For each task and swarm size, all three policies started from the same " +
+    study.episodes_per_seed + " initial configurations in both modes. This gave " + total.toLocaleString("en-US") + " paired trials.";
   show(10);
   byId("pairs").hidden = false;
 }

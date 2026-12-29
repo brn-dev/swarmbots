@@ -45,9 +45,9 @@ The [results site](https://results.swarmbots.dev/) reports preliminary experimen
 
 ## Install
 
-**Python 3.11 or newer is required**. An NVIDIA GPU with CUDA is strongly recommended for training and evaluation. CPU execution is available for small development runs.
+SwarmBots requires **Python 3.11 or later**. An NVIDIA GPU with CUDA is strongly recommended for training and evaluation. Small development runs can also use the CPU.
 
-For the runnable examples, install a source checkout with [uv](https://docs.astral.sh/uv/):
+The following commands clone the repository, including the example scripts, and install the locked dependencies with [uv](https://docs.astral.sh/uv/).
 
 ```bash
 git clone https://github.com/brn-dev/swarmbots.git
@@ -55,9 +55,9 @@ cd swarmbots
 uv sync --locked
 ```
 
-On Windows and Linux, the checkout selects CUDA PyTorch and matching Triton dependencies. CUDA training and evaluation require the driver and compiler configuration described in [GPU setup](https://docs.swarmbots.dev/gpu-setup/), because environments compile tensor operations by default. Policy compilation is a separate option.
+On Windows and Linux, `uv sync --locked` installs a CUDA build of PyTorch and a matching version of Triton. By default, the environment compiles tensor operations during CUDA training and evaluation. This requires the driver and compiler configuration described in [GPU setup](https://docs.swarmbots.dev/gpu-setup/). Policy compilation is optional.
 
-To add the published alpha release to an existing project instead:
+For an existing Python project, the following command adds the published alpha release.
 
 ```bash
 uv add "swarmbots==0.1.0a5"
@@ -65,25 +65,25 @@ uv add "swarmbots==0.1.0a5"
 
 See the [versioned documentation](https://github.com/brn-dev/swarmbots/tree/v0.1.0a5/docs) for the published package.
 
-**On Windows, the PyPI installation selects CPU-only PyTorch by default.** Configure the application project's CUDA dependencies using [published-package GPU setup](https://docs.swarmbots.dev/gpu-setup/#using-the-published-package). The checkout's CUDA configuration does not carry over to other projects.
+**On Windows, the PyPI installation selects CPU-only PyTorch by default.** The checkout's CUDA configuration does not carry over to other projects. The [GPU setup guide for the published package](https://docs.swarmbots.dev/gpu-setup/#using-the-published-package) explains how to select the CUDA dependencies in the application project.
 
 ## Quick start
 
-From the repository root, list the tasks and check that simulation works:
+From the repository root, the following commands list the registered tasks and run two WallEasy simulations in parallel on the GPU.
 
 ```bash
 .venv/bin/swarmbots list
 .venv/bin/swarmbots smoke SwarmBots-WallEasy-v0 --device cuda --num-envs 2
 ```
 
-On Windows:
+The equivalent Windows commands use the executable in `.venv\Scripts`.
 
 ```powershell
 .\.venv\Scripts\swarmbots.exe list
 .\.venv\Scripts\swarmbots.exe smoke SwarmBots-WallEasy-v0 --device cuda --num-envs 2
 ```
 
-A successful smoke test prints a JSON summary after stepping the environment. For a CPU check, use `--device cpu`. Add `--compiled` to check compiler setup too; the first compiled run can take longer.
+A successful smoke test prints a JSON summary after stepping the environment. The option `--device cpu` runs the check on the CPU. On CUDA, `--compiled` also tests the compiler setup. The first run can take longer while the kernels compile.
 
 ## Integrate a custom learner
 

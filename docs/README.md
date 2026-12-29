@@ -1,6 +1,6 @@
 # SwarmBots documentation
 
-SwarmBots is a multi-agent reinforcement learning benchmark for self-assembling modular robots. Its tasks study cooperative locomotion, exploration with partial observations, and payload transport while policies control both movement and physical connections.
+SwarmBots is a GPU-accelerated continuous control benchmark for multi-agent reinforcement learning. Each agent controls the movement and physical connections of one simulated modular robot. The tasks cover cooperative locomotion, exploration under partial observability, and payload transport.
 
 The [versioned release guides](https://github.com/brn-dev/swarmbots/tree/v0.1.0a5/docs) cover the APIs, presets, and tools in the published package.
 
@@ -11,7 +11,7 @@ The [versioned release guides](https://github.com/brn-dev/swarmbots/tree/v0.1.0a
 3. Integrate a method through the [environment and policy API](api.md), or [train an included baseline](../examples/README.md#train-evaluate-and-record-a-preset).
 4. Evaluate with the [benchmark protocol](benchmark_protocol.md), inspect [videos](recording.md), and compare [learning curves](log_plotting.md).
 
-The environment and evaluator work independently of `swarmbots.learn`. The [standalone PyTorch PPO example](../examples/README.md#train-without-the-included-learning-framework) provides a complete custom-learner integration. Included training examples produce checkpoints, logs, evaluation JSON, and videos; their one-seed evaluation can be extended to a [five-seed benchmark report](learning.md#five-seed-report-from-a-saved-checkpoint).
+The [standalone PyTorch PPO example](../examples/README.md#train-without-the-included-learning-framework) shows how to use the environment and evaluator independently of `swarmbots.learn`. The baseline training examples save checkpoints, logs, evaluation results in JSON, and videos. Their single-seed evaluation can be extended to a [five-seed benchmark report](learning.md#five-seed-report-from-a-saved-checkpoint).
 
 ## Guides by topic
 
@@ -32,12 +32,12 @@ The environment and evaluator work independently of `swarmbots.learn`. The [stan
 
 ## Model reference
 
-The baseline suite includes PPO, MAPPO, MAT, SAC, DDPG, and TD3-based methods, with communication, recurrence, and auxiliary-prediction controls. The [learning guide](learning.md) explains their use and adaptations. The [experimental comparison reference](policy_parameters/model_scale.md#experimental-comparisons) identifies controlled pairs and differences that affect interpretation.
+The baseline suite includes methods based on PPO, MAPPO, MAT, SAC, DDPG, and TD3. The [learning guide](learning.md) describes how SwarmBots adapts each method and which variants support communication, recurrence, or auxiliary prediction. The [experimental comparison reference](policy_parameters/model_scale.md#experimental-comparisons) identifies which settings differ between pairs of models.
 
-The [methods guide](https://docs.swarmbots.dev/methods/?variant=tmasac#layers) shows the architecture, layer dimensions, and parameter counts of each training preset. The [diagram reading guide](policy_parameters/diagrams/README.md) explains the notation. See [fixed model layouts](policy_parameters/model_scale.md) for sizing rules and [parameter inspection](policy_parameters/README.md) for local measurements.
+The [methods guide](https://docs.swarmbots.dev/methods/?variant=tmasac#layers) shows the architecture, layer dimensions, and parameter counts of each training preset. The [diagram guide](policy_parameters/diagrams/README.md) explains the notation. The [model layouts](policy_parameters/model_scale.md) describe how the presets are sized, and the [parameter inspection guide](policy_parameters/README.md) explains how to reproduce the measurements locally.
 
 ## Version status and help
 
-**SwarmBots is alpha.** Wall, PO-wall, and FindOpening tasks are beta after extensive internal testing; other tasks are alpha. [Scenario maturity and versioning](scenarios.md#scenario-maturity-and-versioning) explains task readiness and comparisons across revisions.
+**SwarmBots is in alpha.** Following internal testing, the fixed-wall tasks, partially observable wall tasks, and FindOpening have beta status. All other tasks, including WallMixed, remain in alpha. [Scenario maturity and versioning](scenarios.md#scenario-maturity-and-versioning) explains how changes across revisions affect comparisons.
 
-[GitHub issues](https://github.com/brn-dev/swarmbots/issues) and email to [Dominik Baron](mailto:dominik.b4ron@gmail.com) are the channels for bugs and feedback. A useful report includes the task ID, version or commit, configuration, seed, and observed behavior.
+Bug reports and feedback are welcome through [GitHub issues](https://github.com/brn-dev/swarmbots/issues) or by email to [Dominik Baron](mailto:dominik.b4ron@gmail.com). The task ID, version or commit, configuration, seed, and observed behavior help reproduce a reported issue.
