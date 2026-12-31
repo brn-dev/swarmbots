@@ -52,8 +52,6 @@ print(list_variants())
 | `tmasac__shared` | Feed-forward TMASAC with a public attention encoder shared by the actor, twin critics, and prediction model |
 | `tmasac__lstm`, `tmasac__slstm` | TMASAC with recurrent memory |
 
-A decentralized actor bases each agent's action on that agent's local observations and the public task observations. Other actors can combine public observations across agents. All evaluated actors exclude privileged fields.
-
 In the `__shared` presets, the policy, value, and next-observation prediction losses update the same public encoder. The critic receives the encoded features, public global observations, and privileged fields.
 
 In `mappo__shared`, the encoder applies the same network to each agent separately. Only the training branches can combine information across agents. The action head uses neither attention nor pooling.
@@ -61,6 +59,22 @@ In `mappo__shared`, the encoder applies the same network to each agent separatel
 For architecture comparisons, `list_variants(include_hidden=True)` also lists controls with NOP disabled and presets with gated Deep Set critics (`maddpg__gated_deepset_critic`, `matd3__gated_deepset_critic`, and `masac__gated_deepset_critic`). Training and recording commands accept these exact names.
 
 The [algorithm references](references.md#algorithm-origins) link each learner to its source papers and model diagrams. The [method differences](#differences-from-the-original-multi-agent-methods) explain how these adaptations affect comparisons with original implementations.
+
+## Policy factorization
+
+The joint policy describes how the actor selects one action vector per active robot at each control step. The presets differ in which observations each robot can use and whether the actor samples actions independently given those inputs, samples them in sequence, or computes them deterministically.
+
+| Actor | Inputs for robot *i* | Registered presets |
+| --- | --- | --- |
+| Independent local samples | Robot *i*'s observation and public task variables | [MAPPO](https://docs.swarmbots.dev/methods/?variant=mappo__deepset_critic#factorization), [MAT-DEC](https://docs.swarmbots.dev/methods/?variant=mat_dec#factorization), [MASAC](https://docs.swarmbots.dev/methods/?variant=masac__deepset_critic#factorization), [TMASAC-Dec](https://docs.swarmbots.dev/methods/?variant=tmasac_dec#factorization) |
+| Independent samples given joint observations | Public observations of all active robots and public task variables | [PPO](https://docs.swarmbots.dev/methods/?variant=ppo#factorization), [MAT-IND](https://docs.swarmbots.dev/methods/?variant=mat_ind#factorization), [TMASAC](https://docs.swarmbots.dev/methods/?variant=tmasac#factorization) |
+| Autoregressive samples | Joint public observations and actions sampled for earlier active robots in slot order | [Original MAT](https://docs.swarmbots.dev/methods/?variant=mat_orig#factorization), [MAT-QCX](https://docs.swarmbots.dev/methods/?variant=mat_qcx#factorization) |
+| Deterministic local actions | Robot *i*'s observation and public task variables | [MADDPG](https://docs.swarmbots.dev/methods/?variant=maddpg__deepset_critic#factorization), [MATD3](https://docs.swarmbots.dev/methods/?variant=matd3__deepset_critic#factorization), [TMATD3-Dec](https://docs.swarmbots.dev/methods/?variant=tmatd3_dec#factorization) |
+| Deterministic joint controller | Joint public observations | [TMATD3](https://docs.swarmbots.dev/methods/?variant=tmatd3#factorization) |
+
+For example, MAT-IND and MAT-QCX both use observations from the whole swarm. With those observations fixed, changing the first sampled action leaves the second robot's distribution unchanged in MAT-IND. In MAT-QCX, the first action enters the decoder for the second robot and can change that distribution. The simulator applies all actions together in both cases.
+
+The table describes the preset defaults. Recurrent actors also condition on their memory from earlier steps. Sharing an encoder with the critic does not give the actor access to privileged observations or change the factorization. The [training losses](#training-losses) specify how each learner combines contributions from the robots.
 
 ## Training losses
 
