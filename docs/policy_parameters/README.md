@@ -46,7 +46,7 @@ Query, key, value and output projections count toward attention. Recurrent modul
 
 **Trainable − NOP** subtracts trainable NOP parameters from the trainable total. It excludes all frozen parameters, including target networks. **Online total** excludes NOP and target networks but can include other frozen main-policy parameters.
 
-Scale names refer to feed-forward models. In `mappo__shared`, `mat_ind__shared` and `mat_qcx__shared`, inference uses both the private actor and the shared encoder. Their counts sum to the total for inference.
+Scale names refer to feed-forward models. In `mappo__shared`, `mat_ind__shared`, `mat_qcx__shared` and `tmasac__shared`, inference uses both the private actor and the shared encoder. Their counts sum to the total for inference.
 
 Two architectural differences affect comparisons with recurrent models. Feed-forward MAT-QCX has two decoder blocks and narrower feed-forward layers in the encoder than the recurrent version, which has one decoder block. Fixed TMASAC layouts use different memory widths for LSTM and sLSTM to keep the total main-policy counts similar. The [comparability reference](model_scale.md#comparability-limits) identifies which components match across methods.
 

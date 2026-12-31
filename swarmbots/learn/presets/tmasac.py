@@ -28,6 +28,7 @@ PARAMETER_MATCHED_SWIGLU_HIDDEN_DIM = 344
 
 TMASACVariant = Literal[
     "tmasac",
+    "tmasac__shared",
     "tmasac_dec",
     "tmasac__ac_shared_observation_encoder",
     "tmasac__swiglu",
@@ -48,7 +49,9 @@ def make_tmasac_options(
     temporal_model_cls, temporal_model_config = _make_temporal_model_spec(variant=variant)
     is_recurrent = temporal_model_cls is not None
     recurrent_shared_encoder = variant == "tmasac__slstm__ac_shared_observation_encoder"
-    shared_encoder = variant == "tmasac__ac_shared_observation_encoder" or recurrent_shared_encoder
+    joint_shared_encoder = variant == "tmasac__shared"
+    shared_prefix = variant == "tmasac__ac_shared_observation_encoder" or recurrent_shared_encoder
+    shared_encoder = joint_shared_encoder or shared_prefix
     encoder_ff_config, actor_ff_config = _make_feedforward_configs(variant=variant)
     policy_options = {
         "policy_variant": "tmasac__recurrent" if is_recurrent else "tmasac_dec" if variant == "tmasac_dec" else "tmasac",
@@ -65,10 +68,11 @@ def make_tmasac_options(
             if is_recurrent and not recurrent_shared_encoder
             else None
         ),
-        "tmasac_shared_encoder_num_layers": 2 if shared_encoder else None,
+        "tmasac_shared_encoder_num_layers": 2 if shared_prefix else None,
+        "tmasac_joint_shared_encoder": joint_shared_encoder,
         "tmasac_recurrent_shared_encoder": recurrent_shared_encoder,
-        "tmasac_actor_encoder_num_layers": 1 if shared_encoder else 2,
-        "tmasac_critic_encoder_num_layers": 1 if shared_encoder else 2,
+        "tmasac_actor_encoder_num_layers": 1 if shared_prefix else 2,
+        "tmasac_critic_encoder_num_layers": 1 if shared_prefix else 2,
         "tmasac_nop_latent_source": (
             SACNOPLatentSource.SHARED_ENCODER if shared_encoder else SACNOPLatentSource.CRITIC
         ),
@@ -91,6 +95,7 @@ def _make_feedforward_configs(
 ) -> tuple[MLPConfig | SwiGLUConfig, MLPConfig | SwiGLUConfig | None]:
     if variant in {
         "tmasac",
+        "tmasac__shared",
         "tmasac_dec",
         "tmasac__ac_shared_observation_encoder",
         "tmasac__slstm__ac_shared_observation_encoder",

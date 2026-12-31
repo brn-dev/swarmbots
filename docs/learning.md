@@ -49,11 +49,12 @@ print(list_variants())
 | `masac__deepset_critic` | SAC with a shared per-agent actor and Deep Set critics |
 | `tmatd3`, `tmatd3_dec` | TD3 with transformer or decentralized actors and transformer critics |
 | `tmasac`, `tmasac_dec` | SAC with transformer or decentralized actors and transformer critics |
+| `tmasac__shared` | Feed-forward TMASAC with a public attention encoder shared by the actor, twin critics, and prediction model |
 | `tmasac__lstm`, `tmasac__slstm` | TMASAC with recurrent memory |
 
 A decentralized actor bases each agent's action on that agent's local observations and the public task observations. Other actors can combine public observations across agents. All evaluated actors exclude privileged fields.
 
-In the three `__shared` presets, the policy, value, and next-observation prediction losses update the same public encoder. The critic receives the encoded features, public global observations, and privileged fields.
+In the `__shared` presets, the policy, value, and next-observation prediction losses update the same public encoder. The critic receives the encoded features, public global observations, and privileged fields.
 
 In `mappo__shared`, the encoder applies the same network to each agent separately. Only the training branches can combine information across agents. The action head uses neither attention nor pooling.
 
@@ -197,6 +198,8 @@ During learning-rate warmup for the actor and critic, the temperature optimizer 
 DDPG and TD3 both use exploration noise of `0.1`. TD3 updates the actor and targets every two critic updates and uses target smoothing noise of `0.2`, clipped at `0.5`. DDPG uses one critic and updates its actor and targets on every critic update. Both SAC and DDPG use unsmoothed target actions.
 
 SAC, DDPG, and TD3 average the main critic loss across Q heads before adding the NOP loss. This gives the auxiliary coefficient the same relative scale for single and twin critics.
+
+In `tmasac__shared`, the actor and critic losses use the same weights throughout an update. The actor loss differentiates Q through the sampled action only. The critic optimizer applies the combined gradient to the public encoder once per update. The actor optimizer updates the action head and distribution. The target critic has its own moving average of the encoder. Regular TMASAC updates the critic before evaluating the actor loss.
 
 Recurrent SAC and TD3 use 32 burn-in steps and 64 learning steps. They store temporal state snapshots in float16 every 16 steps. Collecting the required history can delay the first update. Even with equal numbers of learning positions, batches can differ in temporal correlation and computational cost. The [experimental comparison details](policy_parameters/model_scale.md#experimental-comparisons) describe these differences. PPO and MAT retain their on-policy rollout, epoch, and learning-rate schedules.
 

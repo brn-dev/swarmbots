@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added `tmasac__shared`. The actor, twin critics and next-observation predictor train a common public observation encoder. The preset matches the regular TMASAC actor at each model scale.
+- Model diagrams distinguish self-attention across robots from per-agent LSTM or sLSTM memory across time. They also show which actor state enters the TMASAC critic.
 - The [methods guide](https://docs.swarmbots.dev/methods/?variant=tmasac#layers) now pairs architecture diagrams with layer dimensions and parameter counts. Existing viewer links open the corresponding model and size in the guide.
 - The [project homepage](https://swarmbots.dev/), [documentation](https://docs.swarmbots.dev/) and [experiment results](https://results.swarmbots.dev/) are now available under `swarmbots.dev`. They share a cyan palette, and score labels adjust to the background for readability.
 - The homepage highlights [benchmark results](https://results.swarmbots.dev/) and invites research feedback in [GitHub Discussions](https://github.com/brn-dev/swarmbots/discussions). The homepage and guides clarify which swarm sizes were used in training, how policies were evaluated, and what the example commands produce.

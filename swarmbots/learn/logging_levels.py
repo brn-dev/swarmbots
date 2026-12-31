@@ -49,6 +49,7 @@ MINIMAL_CONSOLE_KEYS: tuple[FormattedConsoleMetric, ...] = (
     ("wm_loss_scaled", SummaryStatisticsFormat(mean=".3f"), "nop"),
     ("critic_nop_loss_scaled", SummaryStatisticsFormat(mean=".3f"), "c_nop"),
     ("actor_nop_loss_scaled", SummaryStatisticsFormat(mean=".3f"), "a_nop"),
+    ("shared_encoder_nop_loss_scaled", SummaryStatisticsFormat(mean=".3f"), "s_nop"),
     ("replay_size", ",d", "replay"),
     ("random_actions", "d", "rnd"),
     ("training_skipped", "d", "skip"),

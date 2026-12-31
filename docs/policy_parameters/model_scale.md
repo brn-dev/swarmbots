@@ -51,13 +51,13 @@ At `5M-2L`, the `256 -> 512 -> 256` block and final normalization together use 2
 
 ### Shared encoders and feed-forward MAT-QCX
 
-In `mappo__shared`, `mat_ind__shared` and `mat_qcx__shared`, the policy, value and NOP losses update one public observation encoder. Its parameters count once toward the actor budget. The critic receives the encoder output in place of the local observation, together with the original public global and privileged inputs. The NOP model receives public features and recorded actions.
+In `mappo__shared`, `mat_ind__shared`, `mat_qcx__shared` and `tmasac__shared`, the policy, value and NOP losses update one public observation encoder. Its parameters count once toward the actor budget. The critic receives the encoder output in place of the local observation, together with the original public global and privileged inputs. The NOP model receives public features and recorded actions.
 
 The actor has no access to critic features. In shared MAPPO, the encoder processes each robot’s local observation and public task variables separately. Only the private training branches combine information across robots.
 
 With the same seed and construction settings, the independent and shared versions of each method start with identical actors. The private critic adjusts its FF widths to compensate for the wider input. At `5M-2L` on PO Wall Medium, each shared version adds 288 main-policy parameters while its NOP input adapter uses 31,744 fewer parameters. Sharing therefore changes the critic inputs, the depth of the value network and the features available to the predictor, as well as which losses update the encoder.
 
-| Layout | Feed-forward MAT-QCX encoder FF widths | FF width in each QCX decoder block | Private critic FF width for all three shared presets |
+| Layout | Feed-forward MAT-QCX encoder FF widths | FF width in each QCX decoder block | Private critic FF width for shared presets |
 | --- | --- | ---: | ---: |
 | 2.5M | `[232,232]` | 256 | 504 |
 | 5M-2L | `[360,360]` | 400 | 702 |
@@ -169,7 +169,9 @@ All three 10M layouts use the same three-block NOP model, regardless of policy e
 
 Both NOP wrappers use `transition_model_num_feedforward_hidden_layers` to set the number of hidden layers in each transition MLP. The transition model records this setting as `num_feedforward_hidden_layers` in its metadata.
 
-With separate encoders, MAT, MAPPO and the off-policy presets predict future observations from critic features. Shared MAPPO, shared MAT and plain PPO use the shared encoder. Only the input to the source adapter depends on the width of the policy encoder. Task-specific action and target dimensions affect the input and output matrices while the hidden widths stay fixed.
+With separate encoders, MAT, MAPPO and the off-policy presets predict future observations from critic features. Shared MAPPO, shared MAT, shared TMASAC and plain PPO use the shared encoder. Only the input to the source adapter depends on the width of the policy encoder. Task-specific action and target dimensions affect the input and output matrices while the hidden widths stay fixed.
+
+Regular TMASAC predicts from critic features that already encode the first replay action. Its predictor skips the first transition. In `tmasac__shared`, prediction starts from public features before the action enters the critic. The predictor therefore applies every recorded action, including the first.
 
 Setting `use_nop=False` leaves the main-policy dimensions unchanged. Enabling NOP for both actor and critic creates two full auxiliary models, each with its own parameter budget.
 
@@ -199,7 +201,7 @@ The table identifies which components stay fixed and which change in each compar
 | `tmasac` / `tmasac_dec` and `tmatd3` / `tmatd3_dec` | Critic, actor and head budgets, and learner settings | Actor communication |
 | `tmasac_dec` / `masac__deepset_critic` and `tmatd3_dec` / `matd3__deepset_critic` | Local actor and private Q heads | Critic communication |
 | `mat_ind` / `mat_qcx` | Encoder feature width and depth, critic, distribution and learner settings | Autoregressive conditioning, narrower encoder FF layers and additional attention capacity |
-| Each `__shared` preset / its independent counterpart | Actor architecture and initial weights, nominal main budget and learner settings | Shared representation, private critic inputs and FF widths, auxiliary gradient paths |
+| Each `__shared` preset / its independent counterpart | Actor architecture and initial weights, nominal main budget and learner settings | Shared representation, private critic inputs and FF widths, auxiliary gradient paths and, for TMASAC, actor update timing |
 | Ordinary / gated Deep Set presets | Backbone widths/depth, actor and private heads | Additional reception gates and their parameters |
 | NOP enabled / disabled within one variant | Complete main-policy architecture | Auxiliary objective and its encoder gradients |
 

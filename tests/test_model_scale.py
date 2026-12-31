@@ -1,4 +1,5 @@
 from dataclasses import fields, replace
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -16,6 +17,7 @@ from swarmbots.learn.algos.r_mat.temporal_sequence_model import (
     LSTMTemporalSequenceModel, LSTMTemporalSequenceModelConfig,
 )
 from swarmbots.learn.algos.sac.masac_policy import MASACPolicy, MASACPolicyConfig
+from swarmbots.learn.algos.sac.tmasac_policy import TMASACPolicy, TMASACPolicyConfig
 from swarmbots.learn.algos.td3.recurrent_td3_policy import RecurrentTD3PolicyConfig
 from swarmbots.learn.algos.td3.td3_policy import TD3Policy, TD3PolicyConfig
 from swarmbots.learn.algos.xlstm.slstm import SLSTMTemporalSequenceModel, SLSTMTemporalSequenceModelConfig
@@ -23,7 +25,8 @@ from swarmbots.learn.algos.xlstm.mlstm import MLSTMTemporalSequenceModel, MLSTMT
 from swarmbots.learn.hybrid_action_space import HybridActionSpace
 from swarmbots.learn.obs_indices import ObsIndices
 from swarmbots.learn.parameter_counts import count_policy_parameters
-from swarmbots.learn.presets.policy_factory import _is_off_policy_variant, _make_base_policy
+from swarmbots.learn.presets.policy_factory import _make_base_policy
+from swarmbots.learn.presets.policy_variants import _is_off_policy_variant, _is_recurrent_policy_variant
 from swarmbots.learn.presets.transformer import MATInitGains, MATNormalizationConfig
 from swarmbots.learn.presets.model_scale import (
     DEFAULT_MODEL_SCALE, SCALE_LAYOUTS, make_policy_at_scale, model_config_at_scale, normalize_model_scale,
@@ -497,18 +500,18 @@ def test_core_presets_have_explicit_conventional_layouts(variant, scale):
         assert len(blocks) == (2 if two_block_qcx else 1)
     if hasattr(config, "actor_encoder_config"):
         actor_encoder = base.actor_encoder if hasattr(base, "actor_encoder") else base.actor.encoder
-        if getattr(config, "shared_encoder_config", None) is not None:
-            actor_layers = layout.private_layers
-        else:
-            actor_layers = layout.actor_encoder_layers
-        assert len(actor_encoder.layers) == actor_layers
-    if getattr(config, "shared_encoder_config", None) is not None:
-        assert len(base.shared_observation_encoder.layers) == layout.layers
+        assert len(actor_encoder.layers) == layout.actor_encoder_layers
+    if variant == "tmasac__shared":
+        assert base.actor_encoder is base.shared_observation_encoder
+        assert base.critic_nop.source_latent_dim == layout.width
+        assert base.critic.encoder.local_input_dim == layout.width
+        assert base.critic.encoder.global_input_dim == base.global_obs_dim
+    elif variant.endswith("__shared"):
+        assert base.nop_latent_dim == layout.width
+        assert base.critic_encoder.local_obs_dim == base.nop_latent_dim + base.hidden_local_vars_dim
+        assert base.critic_encoder.global_obs_dim == base.global_obs_dim + base.hidden_global_vars_dim
     if hasattr(base.critic, "encoder") and hasattr(base.critic.encoder, "layers"):
-        expected = (
-            layout.private_layers if getattr(config, "shared_encoder_config", None) is not None else layout.layers
-        )
-        assert len(base.critic.encoder.layers) == expected
+        assert len(base.critic.encoder.layers) == layout.layers
     transition = getattr(
         policy, "transition_model", getattr(getattr(base, "critic_nop", None), "transition_model", None)
     )
@@ -518,6 +521,21 @@ def test_core_presets_have_explicit_conventional_layouts(variant, scale):
         assert 600_000 < nop_count < 850_000
     else:
         assert 0.75 * layout.nop_parameters < nop_count < 1.35 * layout.nop_parameters
+
+
+@pytest.mark.parametrize("scale", list_model_scales())
+def test_low_level_tmasac_shared_backbone_retains_both_private_encoders(scale: str) -> None:
+    config = TMASACPolicyConfig(shared_encoder_config=MATEncoderConfig())
+    with torch.device("meta"):
+        policy = make_policy_at_scale(TMASACPolicy, _make_env(), config, scale)
+    layout = SCALE_LAYOUTS[scale]
+    assert len(policy.shared_observation_encoder.layers) == layout.layers
+    assert len(policy.actor_encoder.layers) == len(policy.critic.encoder.layers) == layout.private_layers
+    assert policy.model_scale["role_targets"] == {
+        "shared_encoder": layout.main_parameters * 2 // 5,
+        "actor": layout.main_parameters // 5,
+        "critic": layout.main_parameters * 2 // 5,
+    }
 
 
 @pytest.mark.parametrize("scale", list_model_scales())
@@ -553,6 +571,7 @@ def test_hidden_presets_remain_explicitly_available(variant):
 
 @pytest.mark.parametrize("variant", [
     "ppo", "mappo__deepset_critic", "mat_qcx", "tmasac__lstm", "mappo__shared", "mat_ind__shared", "mat_qcx__shared",
+    "tmasac__shared",
 ])
 def test_task_shapes_do_not_resize_the_layout(variant):
     with torch.device("meta"):
@@ -568,17 +587,19 @@ def test_task_shapes_do_not_resize_the_layout(variant):
 
 
 @pytest.mark.parametrize("scale", list_model_scales())
-@pytest.mark.parametrize("variant", ["tmasac"])
-def test_critic_encoder_sharing_keeps_actor_dimensions_and_seeded_weights(variant, scale):
+@pytest.mark.parametrize(("variant", "independent_critics"), [("tmasac", True), ("tmasac__shared", False)])
+def test_encoder_sharing_keeps_actor_dimensions_and_seeded_weights(
+    variant: str, independent_critics: bool, scale: str,
+) -> None:
     torch.manual_seed(72)
-    shared = make_policy(variant, scale, use_nop=False, critic_independent_encoders=False)
+    reference = make_policy("tmasac", scale, use_nop=False)
     torch.manual_seed(72)
-    independent = make_policy(variant, scale, use_nop=False, critic_independent_encoders=True)
-    assert shared.config.actor_encoder_config == independent.config.actor_encoder_config
-    assert shared.config.actor_head_config == independent.config.actor_head_config
+    policy = make_policy(variant, scale, use_nop=False, critic_independent_encoders=independent_critics)
+    assert policy.config.actor_encoder_config == reference.config.actor_encoder_config
+    assert policy.config.actor_head_config == reference.config.actor_head_config
     for name in ("actor_encoder", "actor_head", "action_dist"):
         torch.testing.assert_close(
-            getattr(shared, name).state_dict(), getattr(independent, name).state_dict(), rtol=0, atol=0
+            getattr(policy, name).state_dict(), getattr(reference, name).state_dict(), rtol=0, atol=0
         )
 
 
@@ -605,7 +626,7 @@ def test_off_policy_decentralized_actor_is_common_across_algorithms(scale):
 def test_all_off_policy_q_heads_share_the_same_architecture(scale: str) -> None:
     names = (
         "maddpg__deepset_critic", "matd3__deepset_critic", "masac__deepset_critic",
-        "tmatd3", "tmatd3_dec", "tmasac", "tmasac_dec", "tmasac__lstm", "tmasac__slstm",
+        "tmatd3", "tmatd3_dec", "tmasac", "tmasac__shared", "tmasac_dec", "tmasac__lstm", "tmasac__slstm",
     )
     with torch.device("meta"):
         policies = [make_policy(name, scale, use_nop=False) for name in names]
@@ -621,7 +642,9 @@ def test_all_off_policy_q_heads_share_the_same_architecture(scale: str) -> None:
 
 
 @pytest.mark.parametrize("scale", list_model_scales())
-@pytest.mark.parametrize("variant", ["tmasac", "tmatd3", "masac__deepset_critic", "matd3__deepset_critic"])
+@pytest.mark.parametrize("variant", [
+    "tmasac", "tmasac__shared", "tmatd3", "masac__deepset_critic", "matd3__deepset_critic",
+])
 def test_independent_critic_encoders_duplicate_without_resizing(variant: str, scale: str) -> None:
     with torch.device("meta"):
         shared = make_policy(variant, scale, use_nop=False)
@@ -992,6 +1015,7 @@ def test_mat_heads_use_identical_encoders_and_matched_non_attention_budgets(
 @pytest.mark.parametrize("scale", list_model_scales())
 @pytest.mark.parametrize(("independent", "shared"), [
     ("mappo__deepset_critic", "mappo__shared"), ("mat_ind", "mat_ind__shared"), ("mat_qcx", "mat_qcx__shared"),
+    ("tmasac", "tmasac__shared"),
 ])
 def test_shared_public_encoder_preserves_actor_and_main_budget(
     scale: str, independent: str, shared: str, wall_easy_actor_shape: None,
@@ -1006,10 +1030,21 @@ def test_shared_public_encoder_preserves_actor_and_main_budget(
     assert roles["shared_encoder"]["trainable"] == encoder_count
     assert roles["actor"]["trainable"] + encoder_count == baseline["roles"]["actor"]["trainable"]
     assert counts["trainable_minus_nop"] == pytest.approx(baseline["trainable_minus_nop"], rel=0.002)
-    assert policy.nop_latent_dim == SCALE_LAYOUTS[scale].width
-    assert policy.critic_encoder.local_obs_dim == policy.nop_latent_dim + policy.hidden_local_vars_dim
-    assert policy.critic_encoder.global_obs_dim == policy.global_obs_dim + policy.hidden_global_vars_dim
     assert policy.model_scale["role_targets"]["shared_encoder"] == pytest.approx(encoder_count, rel=0.01)
+
+
+@pytest.mark.parametrize("depth_key", ["tmasac_actor_encoder_num_layers", "tmasac_shared_encoder_num_layers"])
+def test_joint_tmasac_uses_one_custom_depth_on_the_actor_path(depth_key: str) -> None:
+    with torch.random.fork_rng(devices=[]):
+        torch.manual_seed(9)
+        regular = make_policy("tmasac", None, tmasac_actor_encoder_num_layers=4)
+        torch.manual_seed(9)
+        shared = make_policy("tmasac__shared", None, **{depth_key: 4})
+    assert shared.config.actor_encoder_config == shared.config.shared_encoder_config
+    assert shared.actor_encoder_config.num_layers == len(shared.actor_encoder.layers) == 4
+    for name in ("actor_encoder", "actor_head", "action_dist"):
+        torch.testing.assert_close(getattr(regular, name).state_dict(), getattr(shared, name).state_dict(),
+                                   rtol=0, atol=0)
 
 
 @pytest.mark.parametrize("scale", list_model_scales())
@@ -1191,8 +1226,10 @@ def test_deepset_presets_use_family_defaults_and_honor_overrides(
 
 
 @pytest.mark.parametrize("scale", list_model_scales())
-@pytest.mark.parametrize("variant", ["tmasac", "tmatd3", "masac__deepset_critic", "matd3__deepset_critic"])
-def test_default_twin_critics_share_one_encoder_at_every_scale(variant, scale):
+@pytest.mark.parametrize("variant", [
+    "tmasac", "tmasac__shared", "tmatd3", "masac__deepset_critic", "matd3__deepset_critic",
+])
+def test_default_twin_critics_share_one_encoder_at_every_scale(variant: str, scale: str) -> None:
     with torch.device("meta"):
         policy = make_policy(variant, scale)
     assert policy.critic.encoder2 is None
@@ -1237,6 +1274,7 @@ def test_small_nop_retains_projection_and_prediction_capacity():
         for variant in [
             "ppo", "mappo__deepset_critic", "mat_orig", "mat_ind", "mat_dec", "mat_qcx", "mat_ind__lstm",
             "mat_qcx__lstm", "tmasac__slstm", "tmasac__lstm", "mappo__shared", "mat_ind__shared", "mat_qcx__shared",
+            "tmasac__shared",
         ]
     ]
     + [
@@ -1246,11 +1284,23 @@ def test_small_nop_retains_projection_and_prediction_capacity():
         for variant in ("mappo__deepset_critic", "mat_qcx__lstm", "tmasac__slstm", "tmasac__lstm")
     ],
 )
-def test_scaled_auxiliary_training_and_checkpoint_restore(variant, tmp_path, scale):
+def test_scaled_auxiliary_training_and_checkpoint_restore(variant: str, tmp_path: Path, scale: str) -> None:
     from swarmbots.learn import make_training
     from swarmbots.learn.exponential_moving_average import ExponentialMovingAverage
 
-    recurrent_sac = variant.startswith("tmasac")
+    options, _ = _variant_options(variant, model_scale=scale)
+    if _is_off_policy_variant(options["policy_variant"]):
+        algorithm_kwargs = {
+            "learning_starts": 0,
+            "batch_size": 2,
+            "buffer_capacity_per_env": 16,
+            "replay_exposure": 0.75,
+            "learning_rate_warmup_updates": 0,
+        }
+        if _is_recurrent_policy_variant(options["policy_variant"]):
+            algorithm_kwargs.update(burn_in_steps=0, learning_steps=3, temporal_state_store_interval=1)
+    else:
+        algorithm_kwargs = {"learning_rate": 1e-3, "n_epochs": 1, "target_kl": None}
     kwargs = dict(
         model_scale=scale,
         num_envs=2,
@@ -1260,20 +1310,7 @@ def test_scaled_auxiliary_training_and_checkpoint_restore(variant, tmp_path, sca
         scenario_kwargs={"compile_reward_kernel": False, "reset_settle_time": 0},
         env_kwargs={"compile_tensor_operations": False},
         policy_kwargs={"rmat_experimental_compile_lstm": False},
-        algorithm_kwargs=(
-            {
-                "learning_starts": 0,
-                "batch_size": 2,
-                "buffer_capacity_per_env": 16,
-                "replay_exposure": 0.75,
-                "learning_rate_warmup_updates": 0,
-                "burn_in_steps": 0,
-                "learning_steps": 3,
-                "temporal_state_store_interval": 1,
-            }
-            if recurrent_sac
-            else {"learning_rate": 1e-3, "n_epochs": 1, "target_kl": None}
-        ),
+        algorithm_kwargs=algorithm_kwargs,
     )
     trainer = make_training("SwarmBots-WallEasy-v0", variant, **kwargs)
     try:
@@ -1300,6 +1337,12 @@ def test_scaled_auxiliary_training_and_checkpoint_restore(variant, tmp_path, sca
         try:
             restored.load(path)
             torch.testing.assert_close(restored.policy.state_dict(), trainer.policy.state_dict(), rtol=0, atol=0)
+            if variant == "tmasac__shared":
+                for name, parameter in trainer.policy.actor_encoder.named_parameters():
+                    counterpart = restored.policy.actor_encoder.get_parameter(name)
+                    moments = trainer.critic_optimizer.state[parameter]
+                    assert moments
+                    torch.testing.assert_close(restored.critic_optimizer.state[counterpart], moments, rtol=0, atol=0)
         finally:
             restored.env.close()
     finally:

@@ -200,9 +200,7 @@ def assign_ports(diagram: Diagram) -> None:
         edge.source_offset = edge.target_offset = 0.5
         if edge.source == edge.target:
             edge.source_port, edge.target_port = "top", "top"
-        elif (edge.source, edge.target) == ("actions", "actor"):
-            edge.source_port, edge.target_port = "right", "top"
-        elif (edge.source, edge.target) == ("actions", "q_inputs"):
+        elif edge.source == "actions":
             edge.source_port, edge.target_port = "right", "top"
         elif (edge.source, edge.target) == ("public", "q_inputs"):
             edge.source_port, edge.target_port = "bottom", "left"
@@ -405,7 +403,7 @@ def route_connections(diagram: Diagram) -> None:
         elif (edge.source, edge.target) == ("actions", "actor"):
             top = min(nodes["actor"].y, nodes["actions"].y) - 70
             stops.extend([(diagram.width - 30, first[1]), (diagram.width - 30, top), (last[0], top)])
-        elif (edge.source, edge.target) == ("actions", "q_inputs"):
+        elif edge.source == "actions":
             rail = diagram.lanes[1].y - 25
             stops.extend([(diagram.width - 30, first[1]), (diagram.width - 30, rail), (last[0], rail)])
         elif (edge.source, edge.target) == ("actor_encoder", "nop_bridge"):

@@ -380,12 +380,12 @@ def _decoder(config: Any, layout: ScaleLayout) -> Any:
 
 
 def _critic_encoder(
-    config: Any, layout: ScaleLayout, *, shared: bool = False, temporal_hidden_dim: int | None = None,
+    config: Any, layout: ScaleLayout, *, shared_prefix: bool = False, temporal_hidden_dim: int | None = None,
 ) -> Any:
     return replace(
         _encoder(
-            config, layout.critic_width, [layout.private_critic_ff if shared else layout.critic_ff],
-            layout.private_layers if shared else layout.layers, layout, temporal_hidden_dim=temporal_hidden_dim,
+            config, layout.critic_width, [layout.private_critic_ff if shared_prefix else layout.critic_ff],
+            layout.private_layers if shared_prefix else layout.layers, layout, temporal_hidden_dim=temporal_hidden_dim,
         ),
         local_obs_encoder_config=MLPConfig(hidden_dims=[layout.critic_width]),
         attention_replacement_config=None,
@@ -532,9 +532,16 @@ def _mat(config: Any, layout: ScaleLayout) -> Any:
     return replace(config, **updates)
 
 
+def _shares_actor_encoder(config: PolicyConfig) -> bool:
+    return getattr(config, "shared_encoder", False) or getattr(config, "joint_shared_encoder", False)
+
+
 def _off_policy(config: Any, layout: ScaleLayout) -> Any:
-    actor_config = config.actor_encoder_config
-    shared = getattr(config, "shared_encoder_config", None) is not None
+    shared_config = getattr(config, "shared_encoder_config", None)
+    shared_actor = shared_config is not None and _shares_actor_encoder(config)
+    # Only the low-level shared backbone has additional, shallower private encoders on both branches.
+    shared_prefix = shared_config is not None and not shared_actor
+    actor_config = shared_config if shared_actor else config.actor_encoder_config
     critic_kind = (
         getattr(config, "critic_kind", config.joint_critic_config.kind)
         if hasattr(config, "joint_critic_config") else "transformer"
@@ -547,7 +554,7 @@ def _off_policy(config: Any, layout: ScaleLayout) -> Any:
     )
     if decentralized:
         actor_config = replace(actor_config, use_agent_attention=False)
-    temporal_encoder_config = config.shared_encoder_config if shared else actor_config
+    temporal_encoder_config = shared_config or actor_config
     temporal_model_classes = getattr(temporal_encoder_config, "temporal_model_cls", ())
     if isinstance(temporal_model_classes, type):
         temporal_model_classes = (temporal_model_classes,)
@@ -556,7 +563,7 @@ def _off_policy(config: Any, layout: ScaleLayout) -> Any:
         if any(issubclass(model_class, SLSTMTemporalSequenceModel) for model_class in temporal_model_classes)
         else layout.lstm_actor_temporal_hidden_dim
     )
-    if shared:
+    if shared_prefix:
         actor = _encoder(
             actor_config,
             layout.width,
@@ -592,7 +599,7 @@ def _off_policy(config: Any, layout: ScaleLayout) -> Any:
             critic = joint_config.resolved_head_config()
     recurrent_critic = bool(getattr(config, "recurrent_critic", False))
     critic_encoder = _critic_encoder(
-        critic_encoder_source, layout, shared=shared, temporal_hidden_dim=layout.critic_temporal_hidden_dim,
+        critic_encoder_source, layout, shared_prefix=shared_prefix, temporal_hidden_dim=layout.critic_temporal_hidden_dim,
     )
     head_interaction = _interaction_at_width(
         critic.interaction_config, layout.critic_head_width, 2 * layout.critic_head_width,
@@ -610,10 +617,12 @@ def _off_policy(config: Any, layout: ScaleLayout) -> Any:
         "nop_config": _nop(config.nop_config, layout),
         critic_name: critic,
     }
-    if shared:
+    if shared_actor:
+        updates["shared_encoder_config"] = actor
+    elif shared_prefix:
         updates["shared_encoder_config"] = _encoder(
-            config.shared_encoder_config, layout.width,
-            [layout.recurrent_actor_ff_width] if getattr(config.shared_encoder_config, "inter_module_mlp", False)
+            shared_config, layout.width,
+            [layout.recurrent_actor_ff_width] if getattr(shared_config, "inter_module_mlp", False)
             else [layout.ff_width, layout.ff_width],
             layout.layers, layout,
             temporal_hidden_dim=actor_temporal_hidden_dim,
@@ -665,7 +674,7 @@ def _policy_layout(config: PolicyConfig, scale: str) -> ScaleLayout:
             qcx_ff_width=layout.mat_qcx_decoder_ff,
             shared_encoder_target=layout.mat_qcx_shared_encoder_target,
         )
-    if getattr(config, "shared_encoder", False):
+    if _shares_actor_encoder(config):
         layout = replace(layout, critic_ff=layout.shared_critic_ff)
     return layout
 
@@ -690,7 +699,7 @@ def make_policy_at_scale(policy_class: type[BasePolicy], env: Any, config: Polic
     resolved = _resolve_config(config, layout)
     policy = policy_class(env=env, config=resolved)
     flattened_ppo = isinstance(config, PPOPolicyConfig)
-    shared_public = getattr(config, "shared_encoder", False)
+    shared_public = _shares_actor_encoder(config)
     actor_budget = layout.main_parameters * 2 // 5
     critic_budget = layout.main_parameters - actor_budget
     if shared_public:

@@ -17,6 +17,7 @@ from swarmbots.learn.algos.off_policy.replay_buffer import (
     OffPolicyReplayEpisodeSegmentBatch,
 )
 from swarmbots.learn.algos.sac.base_sac_policy import BaseSACPolicy
+from swarmbots.learn.algos.sac.tmasac_policy import TMASACPolicy
 from swarmbots.learn.algos.off_policy.tensor_ops import (
     build_optimizer_step,
 )
@@ -178,6 +179,45 @@ class SAC(OffPolicyAlgorithm):
         else:
             self._pending_replay_metrics.report = report
 
+    def _sample_replay_actions(
+        self, batch: OffPolicyReplayBatch, *, update_actor: bool,
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor | None]:
+        policy = getattr(self.policy, "_orig_mod", self.policy)
+        if isinstance(policy, TMASACPolicy) and policy.config.joint_shared_encoder:
+            # The replay Q loss needs these gradients even on critic-only steps.
+            features = policy.encode_actor(
+                local_obs=batch.local_obs, global_obs=batch.global_obs,
+                agent_mask=batch.agent_mask, scenario_ids=batch.scenario_ids,
+            )
+            with torch.set_grad_enabled(update_actor):
+                actions, log_prob = policy.action_log_prob_from_latents(
+                    actor_latents=features, agent_mask=batch.agent_mask,
+                    previous_actions=batch.previous_actions, num_action_samples=self.actor_action_samples,
+                )
+            return actions, log_prob, features
+        with torch.set_grad_enabled(update_actor):
+            actions, log_prob = self.policy.action_log_prob(
+                num_action_samples=self.actor_action_samples,
+                local_obs=batch.local_obs,
+                global_obs=batch.global_obs,
+                hidden_local_vars=batch.hidden_local_vars,
+                hidden_global_vars=batch.hidden_global_vars,
+                agent_mask=batch.agent_mask,
+                **({} if batch.scenario_ids is None else {"scenario_ids": batch.scenario_ids}),
+                previous_actions=batch.previous_actions,
+                deterministic=False,
+            )
+        return actions, log_prob, None
+
+    def _step_critic(self, global_update_idx: int) -> TrainMetric:
+        grad_norm = self._clip_grad_norm(self.policy.critic_parameters())
+        self._step_actor_or_critic_optimizer(
+            optimizer=self.critic_optimizer,
+            compiled_step=self._critic_optimizer_step,
+            global_update_idx=global_update_idx,
+        )
+        return grad_norm
+
     def _train_step(
         self,
         batch: OffPolicyReplayBatch,
@@ -193,18 +233,7 @@ class SAC(OffPolicyAlgorithm):
         nop_loss_batch = batch if nop_batch is None else nop_batch
         skip_multi_step_nop_loss = self._uses_multi_step_nop() and nop_batch is None
         self._reset_train_gsde_noise(batch.local_obs)
-        with torch.set_grad_enabled(update_actor):
-            actions_pi, log_prob_pi = self.policy.action_log_prob(
-                num_action_samples=self.actor_action_samples,
-                local_obs=batch.local_obs,
-                global_obs=batch.global_obs,
-                hidden_local_vars=batch.hidden_local_vars,
-                hidden_global_vars=batch.hidden_global_vars,
-                agent_mask=batch.agent_mask,
-                **({} if batch.scenario_ids is None else {"scenario_ids": batch.scenario_ids}),
-                previous_actions=batch.previous_actions,
-                deterministic=False,
-            )
+        actions_pi, log_prob_pi, shared_latents = self._sample_replay_actions(batch, update_actor=update_actor)
         self._capture_replay_metrics(batch)
         log_prob_pi_mean = self._mean_agent_log_probs(log_prob_pi, batch.agent_mask)
         ent_coef, ent_coef_loss = self._update_entropy_coefficient(
@@ -247,6 +276,7 @@ class SAC(OffPolicyAlgorithm):
         current_q1, current_q2, critic_nop_latents, critic_loss = self._critic_forward_phase(
             batch,
             target_q,
+            shared_latents=shared_latents,
         )
         if skip_multi_step_nop_loss:
             critic_nop_loss, critic_nop_metrics = None, {"nop_loss_skipped": 1.0}
@@ -260,13 +290,10 @@ class SAC(OffPolicyAlgorithm):
         critic_total_loss = critic_loss if critic_nop_loss is None else critic_loss + critic_nop_loss
 
         self.critic_optimizer.zero_grad()
-        critic_total_loss.backward()
-        critic_grad_norm = self._clip_grad_norm(self.policy.critic_parameters())
-        self._step_actor_or_critic_optimizer(
-            optimizer=self.critic_optimizer,
-            compiled_step=self._critic_optimizer_step,
-            global_update_idx=global_update_idx,
-        )
+        joint_update = shared_latents is not None and update_actor
+        if not joint_update:
+            critic_total_loss.backward()
+            critic_grad_norm = self._step_critic(global_update_idx)
 
         actor_grad_norm = 0.0
         actor_nop_metrics = {}
@@ -277,6 +304,7 @@ class SAC(OffPolicyAlgorithm):
                     actions_pi,
                     log_prob_pi_mean,
                     ent_coef,
+                    shared_latents=shared_latents,
                 )
 
             if skip_multi_step_nop_loss:
@@ -286,7 +314,13 @@ class SAC(OffPolicyAlgorithm):
             actor_total_loss = actor_loss if actor_nop_loss is None else actor_loss + actor_nop_loss
 
             self.actor_optimizer.zero_grad()
-            actor_total_loss.backward()
+            if joint_update:
+                # The critic optimizer owns the shared encoder. All losses must see
+                # the same weights and contribute before that optimizer steps once.
+                (actor_total_loss + critic_total_loss).backward()
+                critic_grad_norm = self._step_critic(global_update_idx)
+            else:
+                actor_total_loss.backward()
             actor_grad_norm = self._clip_grad_norm(self.policy.actor_parameters())
             self._step_actor_or_critic_optimizer(
                 optimizer=self.actor_optimizer,
@@ -377,6 +411,8 @@ class SAC(OffPolicyAlgorithm):
         self,
         batch: OffPolicyReplayBatch,
         target_q: torch.Tensor,
+        *,
+        shared_latents: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor | None, torch.Tensor]:
         current_q1, current_q2, critic_nop_latents = self.policy.q_values_with_nop_latents(
             local_obs=batch.local_obs,
@@ -386,6 +422,7 @@ class SAC(OffPolicyAlgorithm):
             agent_mask=batch.agent_mask,
             **({} if batch.scenario_ids is None else {"scenario_ids": batch.scenario_ids}),
             actions=batch.actions,
+            **({} if shared_latents is None else {"shared_latents": shared_latents}),
         )
         critic_loss = self._tensor_operations.critic_loss(current_q1, current_q2, target_q)
         return current_q1, current_q2, critic_nop_latents, critic_loss
@@ -396,6 +433,8 @@ class SAC(OffPolicyAlgorithm):
         actions: torch.Tensor,
         log_prob_mean: torch.Tensor,
         ent_coef: torch.Tensor,
+        *,
+        shared_latents: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         q1, q2 = self.policy.q_values_samples(
             num_action_samples=self.actor_action_samples,
@@ -406,6 +445,8 @@ class SAC(OffPolicyAlgorithm):
             agent_mask=batch.agent_mask,
             **({} if batch.scenario_ids is None else {"scenario_ids": batch.scenario_ids}),
             actions=actions,
+            # Only the sampled action carries the actor gradient through Q.
+            **({} if shared_latents is None else {"shared_latents": shared_latents.detach()}),
         )
         actor_loss = self._tensor_operations.actor_loss(q1, q2, log_prob_mean, ent_coef)
         return q1, q2, actor_loss

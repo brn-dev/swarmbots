@@ -156,6 +156,7 @@ class OffPolicyOptions:
     td3_actor_state_critic_input_config: ActorStateCriticInputConfig | Literal["auto"] | None
     tmasac_recurrent_shared_encoder: bool
     tmasac_shared_encoder_num_layers: int | None
+    tmasac_joint_shared_encoder: bool
     tmasac_actor_encoder_num_layers: int
     tmasac_critic_encoder_num_layers: int
     tmasac_actor_head_kind: TMASACActorHeadKind | str
@@ -224,6 +225,7 @@ def build_sac_policy(
     joint_critic_config: JointCriticConfig,
 ) -> BasePolicy:
     tmasac_config_kwargs = {
+        "joint_shared_encoder": options.tmasac_joint_shared_encoder,
         "actor_encoder_config": replace(
             encoders.recurrent_actor
             if policy_variant == "tmasac__recurrent" and (not options.tmasac_recurrent_shared_encoder)

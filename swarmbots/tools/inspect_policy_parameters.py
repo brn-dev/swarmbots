@@ -220,7 +220,7 @@ def render_report(report: dict[str, Any], *, allocation_doc: str = "model_scale.
         "It excludes all frozen parameters, including target networks. "
         "Trainable excludes frozen parameters. Actor execution needs actor + shared encoder. "
         "Counts describe the entire policy, not a separate network per agent. "
-        "Shared MAPPO and MAT charge the public encoder to the actor's 40% base budget. "
+        "Shared MAPPO, MAT and TMASAC presets include the public encoder in the actor's 40% base budget. "
         "Flattened PPO splits its shared encoder equally between the actor and critic budgets. "
         "The additive columns below show the unique physical counts, with the shared encoder kept separate. "
         "Buffers (including normalization/PopArt state), optimizer state, replay, and activations are excluded. "

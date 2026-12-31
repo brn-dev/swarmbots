@@ -289,11 +289,11 @@ def encoder_lines(
         )
     else:
         attention = (
-            f"attention / block: {config['nhead']} heads ({module_count(row, block + '.self_attn'):,})"
+            f"Self-attention across agents · {config['nhead']} heads ({module_count(row, block + '.self_attn'):,})"
             if config["use_agent_attention"] else "agent attention: disabled"
         )
         if config.get("attention_replacement_config"):
-            attention = "local attention replacement / block: " + chain(row, block + ".attention_replacement")
+            attention = "Per-agent residual MLP · " + chain(row, block + ".attention_replacement")
     lines: list[str | ComponentBlock] = []
     if projection:
         lines.append("obs MLP (once): " + projection)
@@ -313,12 +313,12 @@ def encoder_lines(
         temporal_width = config.get("temporal_hidden_dim") or width
         temporal_lines = []
         if temporal_width != width:
-            temporal_lines.append(f"memory input / block: {width} → {temporal_width}")
+            temporal_lines.append(f"Memory input projection · {width} → {temporal_width}")
         temporal_lines.append(
-            f"{kind} / block: hidden={temporal_width} ({module_count(row, block + '.temporal_model'):,})"
+            f"Per-agent {kind} over time · hidden width {temporal_width} ({module_count(row, block + '.temporal_model'):,})"
         )
         if config.get("use_temporal_output_projection", True) or temporal_width != width:
-            temporal_lines.append(f"memory output / block: {temporal_width} → {width}")
+            temporal_lines.append(f"Memory output projection · {temporal_width} → {width}")
         temporal_first = config["temporal_model_order"] == "temporal_first"
         block_lines.extend(temporal_lines if temporal_first else [attention])
         if config.get("inter_module_mlp"):
@@ -378,7 +378,7 @@ def critic_embedding_lines(
     lines.append("local/action MLP (once): " + chain(row, prefix + ".local_action_encoder"))
     if has_global_encoder:
         lines.extend([
-            "global context + active count",
+            "global context",
             "global MLP (once): " + chain(row, prefix + ".global_encoder"),
             "add local and global token projections",
         ])
@@ -398,7 +398,9 @@ def annotate_component_totals(d, row):
     assign("actions", module_count(row, "action_dist", "actor.action_net"), "actor")
     if "actor_encoder" in nodes:
         role = "shared_encoder" if nodes["actor_encoder"].role == "shared" else "actor"
-        assign("actor_encoder", module_count(row, "actor_encoder", "_actor_encoder", "actor.encoder"), role)
+        assign("actor_encoder", module_count(
+            row, "actor_encoder", "_actor_encoder", "actor.encoder", "shared_observation_encoder",
+        ), role)
     if "actor" in nodes:
         remaining = roles["actor"] - sum(node.parameters or 0 for node in d.nodes if node.parameter_role == "actor")
         assign("actor", remaining, "actor")
@@ -505,7 +507,7 @@ def add_memory(d: Diagram, id: str, config: dict[str, Any]) -> None:
         d.edge(
             id,
             id,
-            "previous temporal state",
+            "previous per-agent state",
             "state",
         )
 
@@ -513,17 +515,33 @@ def add_memory(d: Diagram, id: str, config: dict[str, Any]) -> None:
 def add_actor_state_bridge(d: Diagram, row: dict[str, Any]) -> None:
     if "critic.actor_state_encoder" not in row["module_parameter_counts"]:
         return
+    config = configuration(row)
+    state = "hidden and cell states"
+    if "SLSTM" in config["actor_encoder_config"]["temporal_model_cls"]:
+        state = "hidden state and normalized memory"
+        if config["actor_state_critic_input_config"]["include_slstm_memory_strength"]:
+            state += " with memory strength"
     d.node(
         "state_bridge",
-        "Actor-state bridge",
-        ["detach last actor state", chain(row, "critic.actor_state_encoder")],
+        "Actor-state projection",
+        [f"Final actor encoder block · {state}", chain(row, "critic.actor_state_encoder")],
         "critic",
     )
-    d.edge("actor_encoder", "state_bridge", "h/c or h/m", "state")
+    d.edge("actor_encoder", "state_bridge", "detached per-agent state", "state")
     for node in d.nodes:
         if node.id in {"critic_encoder", "critic_encoder2"}:
             d.edge("state_bridge", node.id, "append to critic inputs", "state")
     d.notes.append("The action-to-critic arrow jumps over the actor-state connection; no junction.")
+
+
+def add_critic_observations(d: Diagram, *, shared_width: int | None) -> None:
+    if shared_width is None:
+        d.edge("public", "critic_encoder")
+    else:
+        d.edge("actor_encoder", "critic_encoder", f"N × {shared_width} shared features")
+        if d.shape["global_obs_dim"]:
+            d.edge("public", "critic_encoder", "global only")
+    d.edge("privileged", "critic_encoder", "local + global context before encoding")
 
 
 def build_diagram(row: dict[str, Any]) -> Diagram:
@@ -561,24 +579,22 @@ def build_diagram(row: dict[str, Any]) -> Diagram:
         [f"local: N × {private}", f"global: {private_global}", "critic only"],
         "input",
     )
-    distribution = row.get("continuous_action_dist")
-    output_label = (
-        "Deterministic tanh actions"
-        if distribution is None
-        else (
-            "Gaussian mean + std; sample" if distribution == "predicted_std_gaussian" else "Action distribution; sample"
-        )
-    )
+    output_label = {
+        None: "Deterministic tanh actions",
+        "predicted_std_gaussian": "Gaussian with predicted mean and scale",
+        "sign_magnitude_beta": "Sign-magnitude Beta distribution",
+    }.get(row.get("continuous_action_dist"), "Action distribution")
+    action_order = "Autoregressive in agent order" if "decoder_config" in cfg else "Parallel across agents"
     d.node(
         "actions",
         "Actions",
-        [output_label, f"N × {action}", "autoregressive if decoder shown"],
+        [output_label, f"N × {action}", action_order],
         "output",
     )
     d.notes = [
-        f"N={n}; batch B omitted. Fixed input/output widths are task-specific.",
-        "Solid = data. Dashed = causal actions / detached state. Insets show sub-component scope.",
-        "Main sketch is online networks. Frozen target copies and optimizer updates are omitted.",
+        f"N = {n} agent slots including padding. Shapes omit the batch dimension. Input and output widths depend on the task.",
+        "Solid arrows carry features and inputs. Dashed arrows carry actions or recurrent state. Read each inset from top to bottom.",
+        "The diagram shows online networks and omits frozen target copies and optimizer updates.",
     ]
     if row["model_scale"]["depth_scope"] == "encoder":
         d.notes.append("Depth label counts actor/critic encoder blocks; action head/decoder depth is separate.")
@@ -631,13 +647,7 @@ def build_diagram(row: dict[str, Any]) -> Diagram:
                 "critic",
             )
             add_memory(d, critic_source, cc)
-            if shared_tokens:
-                d.edge(actor_source, critic_source, f"N × {width} shared features")
-                if glob:
-                    d.edge("public", critic_source, "global only")
-            else:
-                d.edge("public", critic_source)
-            d.edge("privileged", critic_source, "local + global context before encoding")
+            add_critic_observations(d, shared_width=width if shared_tokens else None)
             source = actor_source if shared_tokens else critic_source
         if "decoder_config" in cfg:
             dec = cfg["decoder_config"]
@@ -694,7 +704,7 @@ def build_diagram(row: dict[str, Any]) -> Diagram:
                 "causal",
             )
             d.notes.append(
-                "Decoder loop is across agent order, not future observations; training may teacher-force actions."
+                "The decoder conditions on earlier agents’ actions within the same time step."
             )
         else:
             actor_config = cfg.get("actor_config", cfg)
@@ -739,12 +749,14 @@ def build_diagram(row: dict[str, Any]) -> Diagram:
         d.node("v", "V", ["scalar per world"], "output")
         d.edge("value", "v")
     else:
-        shared = cfg.get("shared_encoder_config") is not None
-        actor_cfg = cfg["actor_encoder_config"]
+        shared_cfg = cfg.get("shared_encoder_config")
+        joint_shared = cfg.get("joint_shared_encoder", False)
+        shared_prefix = shared_cfg is not None and not joint_shared
+        actor_cfg = shared_cfg if joint_shared else cfg["actor_encoder_config"]
         acwidth = actor_cfg["d_model"]
         actor_source = "public"
-        if shared:
-            shared_cfg = cfg["shared_encoder_config"]
+        actor_input = "" if joint_shared else "public"
+        if shared_prefix:
             d.node(
                 source,
                 "Shared observation encoder",
@@ -758,20 +770,20 @@ def build_diagram(row: dict[str, Any]) -> Diagram:
             )
             d.edge("public", source)
             actor_source = source
+            actor_input = f"N × {shared_cfg['d_model']}"
             add_memory(d, source, shared_cfg)
+        actor_prefix = (
+            "shared_observation_encoder" if joint_shared
+            else "_actor_encoder" if "_actor_encoder" in row["module_parameter_counts"] else "actor.encoder"
+        )
         d.node(
             "actor_encoder",
-            "Actor encoder",
-            encoder_lines(
-                row,
-                actor_cfg,
-                "_actor_encoder" if "_actor_encoder" in row["module_parameter_counts"] else "actor.encoder",
-                chain(row, "_actor_encoder.local_obs_encoder", "actor.encoder.local_obs_encoder"),
-            ),
-            "actor",
+            "Shared observation encoder" if joint_shared else "Actor encoder",
+            encoder_lines(row, actor_cfg, actor_prefix, chain(row, actor_prefix + ".local_obs_encoder")),
+            "shared" if joint_shared else "actor",
         )
         add_memory(d, "actor_encoder", actor_cfg)
-        d.edge(actor_source, "actor_encoder", f"N × {cfg['shared_encoder_config']['d_model']}" if shared else "public")
+        d.edge(actor_source, "actor_encoder", actor_input)
         actor_chain = chain(
             row,
             "actor_head.head",
@@ -779,7 +791,7 @@ def build_diagram(row: dict[str, Any]) -> Diagram:
             fallback=f"{acwidth} → {cfg['actor_head_config']['hidden_dims'][-1]}",
         )
         # TD3 nests the backbone inside actor; the audited actor MLP width is still explicit.
-        if shared:
+        if shared_prefix:
             actor_node = next(node for node in d.nodes if node.id == "actor_encoder")
             residual_config = cfg["actor_head_config"].get("residual_mlp_config")
             actor_node.content[-1:] = ["head: pre-norm residual MLP", *residual_mlp_lines(
@@ -801,27 +813,14 @@ def build_diagram(row: dict[str, Any]) -> Diagram:
                 d.node("actor", "Actor output MLP", [actor_chain, "distribution/tanh readout"], "actor")
             d.edge("actor_encoder", "actor", f"N × {acwidth}")
             d.edge("actor", "actions")
-        d.node(
-            "q_inputs",
-            "Joint critic inputs",
-            ["privileged local + global", f"actions: N × {action}"]
-            if shared
-            else ["public observations", "privileged local + global", f"actions: N × {action}"],
-            "input",
-        )
-        if not shared:
-            d.edge(
-                "public",
-                "q_inputs",
-                "public",
-            )
-        d.edge("privileged", "q_inputs")
-        d.edge(
-            "actions",
-            "q_inputs",
-            "replay / policy",
-            "causal",
-        )
+        if not joint_shared:
+            inputs = ["privileged local + global", f"actions: N × {action}"]
+            if not shared_prefix:
+                inputs.insert(0, "public observations")
+                d.edge("public", "q_inputs", "public")
+            d.node("q_inputs", "Joint critic inputs", inputs, "input")
+            d.edge("privileged", "q_inputs")
+        d.edge("actions", "critic_encoder" if joint_shared else "q_inputs", "replay / policy", "causal")
         joint = cfg.get("joint_critic_config")
         is_joint = joint is not None and cfg.get("critic_kind", joint["kind"]) != "transformer"
         if is_joint and joint["kind"] == "deepset":
@@ -835,7 +834,7 @@ def build_diagram(row: dict[str, Any]) -> Diagram:
                 prefix = "critic.0.encoder.network" if single_head else "critic.encoder" + suffix + ".network"
                 d.node(
                     id,
-                    f"Independent critic encoder {index}" if independent else "ONE Deep Set critic encoder",
+                    f"Independent critic encoder {index}" if independent else "Deep Set critic encoder",
                     [
                         *critic_embedding_lines(row, encoder_config, prefix, context_in_encoder=joint["context_in_elements"]),
                         *encoder_lines(row, encoder_config, prefix),
@@ -886,27 +885,31 @@ def build_diagram(row: dict[str, Any]) -> Diagram:
             cc = cfg.get("critic_encoder_config")
             d.node(
                 "critic_encoder",
-                "ONE shared critic encoder",
+                "Private critic encoder for Q1 and Q2" if joint_shared else "Transformer critic encoder for Q1 and Q2",
                 [
                     *critic_embedding_lines(row, cc, "critic.encoder"),
                     *encoder_lines(row, cc, "critic.encoder"),
                 ],
                 "critic",
             )
-            d.edge("q_inputs", "critic_encoder")
-            if shared:
-                d.edge(source, "critic_encoder", f"N × {cfg['shared_encoder_config']['d_model']}")
+            if joint_shared:
+                add_critic_observations(d, shared_width=acwidth)
+                losses = "Actor, critic and NOP losses" if row["use_nop"] else "Actor and critic losses"
+                d.notes.append(f"{losses} train the shared observation encoder.")
+            else:
+                d.edge("q_inputs", "critic_encoder")
+                if shared_prefix:
+                    d.edge(source, "critic_encoder", f"N × {shared_cfg['d_model']}")
             for i in [1, 2]:
                 add_readout(d, row, f"critic.q{i}", f"head{i}", f"Separate Q{i} head")
                 d.edge("critic_encoder", f"head{i}", f"N × {cc['d_model']}")
                 d.node(f"q{i}", f"Q{i}", ["scalar per world"], "output")
                 d.edge(f"head{i}", f"q{i}")
-            source = (
-                "representation"
-                if shared and cfg["nop_config"]["latent_source"] == "SHARED_ENCODER"
-                else "critic_encoder"
-            )
-            d.notes.append("The two Q heads have separate parameters; the shared transformer runs once.")
+            if cfg.get("nop_latent_source") == "shared_encoder":
+                source = "actor_encoder" if joint_shared else "representation"
+            else:
+                source = "critic_encoder"
+            d.notes.append("The two Q heads have separate parameters and share one action-conditioned transformer.")
         add_actor_state_bridge(d, row)
     if row["use_nop"]:
         prefix = "" if on_policy else "critic_nop."
@@ -929,7 +932,7 @@ def build_diagram(row: dict[str, Any]) -> Diagram:
                 "coembed (per step): " + chain(row, prefix + "transition_model.coembed"),
                 ComponentBlock("Transition encoder block", [
                     f"D={layout.nop_width} · 4 heads",
-                    f"attention / block: {module_count(row, block + '.self_attn'):,}",
+                    f"Self-attention across agents ({module_count(row, block + '.self_attn'):,})",
                     "FF / block: " + transition_ff,
                 ], layout.nop_layers, module_count(row, block)),
                 "head: " + chain(row, prefix + "transition_model.head"),
@@ -945,14 +948,14 @@ def build_diagram(row: dict[str, Any]) -> Diagram:
             [f"sequence: K × N × {action}", "known training trajectory", "one action per predicted step"],
             "input",
         )
-        d.edge(
-            "future_actions",
-            "transition",
-            "action sequence",
-        )
+        critic_nop = cfg.get("critic_nop") or row["hyper_parameters"].get("critic_nop")
+        skip_first = critic_nop and critic_nop["skip_first_transition"]
+        d.edge("future_actions", "transition", "actions 2 … K" if skip_first else "actions 1 … K")
+        if skip_first:
+            d.notes.append("The critic already encodes the first action. NOP predicts step 1 from its projected features.")
         heads = []
         for key, label in [
-            ("local_scalars_predictor", "scalars"),
+            ("local_scalars_predictor", "scalar delta"),
             ("local_angles_predictor", "angle delta"),
             ("local_rot6ds_predictor", "rotation delta"),
             ("local_binaries_predictor", "binary"),

@@ -45,7 +45,7 @@ VARIANT_CONFIGS.update({
 })
 VARIANT_CONFIGS.update({
     name: LearningVariantConfig(tmasac_variant=name)
-    for name in ("tmasac", "tmasac_dec", "tmasac__slstm", "tmasac__lstm")
+    for name in ("tmasac", "tmasac__shared", "tmasac_dec", "tmasac__slstm", "tmasac__lstm")
 })
 VARIANT_CONFIGS.update({
     "mat_qcx__no_nop": LearningVariantConfig(policy_variant="mat_qcx", use_nop=False, hidden=True),

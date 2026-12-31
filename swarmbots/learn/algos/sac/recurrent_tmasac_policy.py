@@ -94,6 +94,8 @@ class RecurrentTMASACPolicy(TMASACPolicy):
             env: BaseLearnEnvWrapper,
             config: RecurrentTMASACPolicyConfig = RecurrentTMASACPolicyConfig(),
     ) -> None:
+        if config.joint_shared_encoder:
+            raise ValueError("Joint encoder training requires feedforward TMASAC.")
         if config.recurrent_shared_encoder:
             if not isinstance(config.shared_encoder_config, RMATEncoderConfig):
                 raise TypeError(

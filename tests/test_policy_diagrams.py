@@ -34,6 +34,7 @@ from swarmbots.tools.inspect_policy_parameters import inspect_variants
 PolicyRow = Callable[[str, str], dict[str, Any]]
 SCALES = (DEFAULT_MODEL_SCALE, *(scale for scale in SCALE_LAYOUTS if scale != DEFAULT_MODEL_SCALE))
 SHARED_ON_POLICY = ("mappo__shared", "mat_ind__shared", "mat_qcx__shared")
+SHARED_PUBLIC = (*SHARED_ON_POLICY, "tmasac__shared")
 QCX_VARIANTS = ("mat_qcx", "mat_qcx__no_nop", "mat_qcx__shared", "mat_qcx__lstm")
 
 
@@ -175,6 +176,11 @@ def test_all_core_diagrams_render_with_valid_dimensions_and_privilege_boundary(r
     assert all("see layer table" not in " ".join(node.lines) for node in d.nodes)
     destinations = {"privileged"}
     edges = {(edge.source, edge.target) for edge in d.edges}
+    actions = next(node for node in d.nodes if node.id == "actions")
+    if ("actions", "actor") in edges:
+        assert "Autoregressive in agent order" in actions.lines
+    else:
+        assert "Parallel across agents" in actions.lines
     for _ in range(len(d.nodes)):
         destinations |= {edge.target for edge in d.edges if edge.source in destinations}
     assert not destinations & {"actor", "actor_encoder", "actions"}
@@ -212,7 +218,7 @@ def test_all_core_diagrams_render_with_valid_dimensions_and_privilege_boundary(r
         if any(line.startswith("local/action MLP (once):") for line in node.lines):
             communication = (
                 "Global interaction · across agents"
-                if any("expanded message width" in line for line in node.lines) else "attention / block:"
+                if any("expanded message width" in line for line in node.lines) else "Self-attention across agents"
             )
             assert_line_order(
                 node,
@@ -224,35 +230,43 @@ def test_all_core_diagrams_render_with_valid_dimensions_and_privilege_boundary(r
                 "FF / block:",
                 "output:",
             )
-        temporal = next(
-            (line.split(" / block:")[0] for line in node.lines if line.startswith(("LSTM / block:", "sLSTM / block:"))),
-            None,
-        )
-        if temporal:
-            policy_config = configuration(row)
-            config_key = (
-                "critic_encoder_config" if node.id == "critic_encoder"
-                else "encoder_config" if "encoder_config" in policy_config
-                else "actor_encoder_config"
-            )
-            cfg = policy_config[config_key]
-            first, second = (
-                (temporal, "attention") if cfg["temporal_model_order"] == "temporal_first" else ("attention", temporal)
-            )
-            if cfg.get("inter_module_mlp"):
-                assert_line_order(node, first + " / block:", "inter FF / block:", second + " / block:", "FF / block:")
-            else:
-                assert_line_order(node, first + " / block:", second + " / block:", "FF / block:")
         if node.id == "transition":
             assert_line_order(
-                node, "coembed (per step):", "Transition encoder block ×", "attention / block:", "FF / block:", "head:", "latent residual;"
+                node, "coembed (per step):", "Transition encoder block ×", "Self-attention across agents",
+                "FF / block:", "head:", "latent residual;"
             )
-        if node.id == "state_bridge":
-            assert node.lines[0] == "detach last actor state"
     if row["variant"] == "tmasac__ac_shared_observation_encoder":
         actor = next(node for node in d.nodes if node.id == "actor_encoder")
         assert_line_order(actor, "FF / block:", "head:", "output:")
         assert actor.lines[-1] == f"output: N × {configuration(row)['actor_head_config']['hidden_dims'][-1]}"
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("row", policy_cases(
+    "mat_ind__lstm", "mat_qcx__lstm", "tmasac__lstm", "tmasac__slstm",
+), indirect=True)
+def test_recurrent_encoders_distinguish_agent_attention_from_per_agent_memory(row: dict[str, Any]) -> None:
+    diagram = build_diagram(row)
+    nodes = {node.id: node for node in diagram.nodes}
+    config = configuration(row)
+    recurrent = {"actor_encoder"}
+    if row["variant"].startswith("mat_"):
+        recurrent.add("critic_encoder")
+    loops = {edge.source: edge for edge in diagram.edges if edge.source == edge.target}
+    assert loops.keys() == recurrent
+    kind = "sLSTM" if row["variant"] == "tmasac__slstm" else "LSTM"
+    for name in recurrent:
+        assert "per-agent state" in loops[name].label
+        key = "encoder_config" if name == "actor_encoder" and "encoder_config" in config else name + "_config"
+        encoder = config[key]
+        operations = ["Self-attention across agents", f"Per-agent {kind} over time"]
+        if encoder["temporal_model_order"] == "temporal_first":
+            operations.reverse()
+        if encoder.get("inter_module_mlp"):
+            operations.insert(1, "inter FF / block:")
+        assert_line_order(nodes[name], "Encoder block ×", *operations, "FF / block:", "output:")
+    if "critic_encoder" not in recurrent:
+        assert not any("LSTM" in line for line in nodes["critic_encoder"].lines)
 
 
 @pytest.mark.integration
@@ -277,13 +291,19 @@ def test_qcx_diagram_includes_final_actor_projection_and_output_width(row: dict[
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize("row", policy_cases("tmasac", "tmatd3", "tmasac__slstm", "tmasac__lstm"), indirect=True)
+@pytest.mark.parametrize("row", policy_cases(
+    "tmasac", "tmasac__shared", "tmatd3", "tmasac__slstm", "tmasac__lstm",
+), indirect=True)
 def test_transformer_q_heads_share_one_encoder_and_recurrent_inputs_are_detached(row: dict[str, Any]) -> None:
     d = build_diagram(row)
     edges = {(edge.source, edge.target): edge for edge in d.edges}
     assert ("critic_encoder", "head1") in edges and ("critic_encoder", "head2") in edges
     assert len([node for node in d.nodes if node.id == "critic_encoder"]) == 1
     if row["variant"] in ["tmasac__lstm", "tmasac__slstm"]:
+        assert "detached per-agent state" in edges["actor_encoder", "state_bridge"].label
+        bridge = next(node for node in d.nodes if node.id == "state_bridge")
+        memory = "normalized memory" if row["variant"] == "tmasac__slstm" else "cell states"
+        assert memory in bridge.lines[0]
         assert edges["state_bridge", "critic_encoder"].kind == "state"
         assert ("actor_encoder", "actor_encoder") in edges
     else:
@@ -423,31 +443,56 @@ def test_on_policy_public_inputs_separate_actor_and_critic_branches(row: dict[st
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize("row", policy_cases(*SHARED_ON_POLICY), indirect=True)
+@pytest.mark.parametrize("row", policy_cases(*SHARED_PUBLIC), indirect=True)
 def test_shared_public_features_feed_actor_critic_and_prediction(row: dict[str, Any]) -> None:
     diagram = build_diagram(row)
     nodes = {node.id: node for node in diagram.nodes}
     encoder = nodes["actor_encoder"]
     assert encoder.role == "shared"
     assert encoder.parameter_role == "shared_encoder"
-    assert encoder.parameters == row["module_parameter_counts"]["actor_encoder"]
+    off_policy = row["variant"] == "tmasac__shared"
+    module = "shared_observation_encoder" if off_policy else "actor_encoder"
+    assert encoder.parameters == row["module_parameter_counts"][module]
     assert {edge.source for edge in diagram.edges if edge.target == encoder.id} == {"public"}
     assert {edge.target for edge in diagram.edges if edge.source == encoder.id} == {
         "actor", "critic_encoder", "nop_bridge",
     }
-    assert {edge.source for edge in diagram.edges if edge.target == "critic_encoder"} == {
-        "actor_encoder", "privileged",
-    }
-    assert {edge.source for edge in diagram.edges if edge.target == "value"} == {"critic_encoder"}
+    critic_inputs = {"actor_encoder", "privileged"}
+    if off_policy:
+        critic_inputs.add("actions")
+    assert {edge.source for edge in diagram.edges if edge.target == "critic_encoder"} == critic_inputs
+    assert {edge.source for edge in diagram.edges if edge.target == "nop_bridge"} == {encoder.id}
+    heads = ("head1", "head2") if off_policy else ("value",)
+    for head in heads:
+        assert {edge.source for edge in diagram.edges if edge.target == head} == {"critic_encoder"}
     if row["variant"] == "mappo__shared":
-        assert any(line.startswith("local attention replacement") for line in encoder.lines)
+        assert any(line.startswith("Per-agent residual MLP") for line in encoder.lines)
+        assert not any("attention" in line for line in encoder.lines)
         assert "Global interaction · across agents" in nodes["critic_encoder"].lines
+
+
+@pytest.mark.integration
+def test_shared_tmasac_preserves_actor_and_uses_first_replay_action_for_nop(policy_row: PolicyRow) -> None:
+    baseline = build_diagram(policy_row("tmasac", DEFAULT_MODEL_SCALE))
+    row = policy_row("tmasac__shared", DEFAULT_MODEL_SCALE)
+    shared = build_diagram(row)
+    actor = {node.id: node for node in baseline.nodes}
+    nodes = {node.id: node for node in shared.nodes}
+    for name in ("actor_encoder", "actor", "actions"):
+        assert nodes[name].lines == actor[name].lines
+        assert nodes[name].parameters == actor[name].parameters
+    assert row["roles"]["targets"]["frozen"] == row["roles"]["critic"]["total"] + nodes["actor_encoder"].parameters
+    assert row["roles"]["next_obs_prediction"]["total"] == row["module_parameter_counts"]["critic_nop"]
+    for diagram, actions in ((baseline, "actions 2 … K"), (shared, "actions 1 … K")):
+        edge, = [edge for edge in diagram.edges if edge.source == "future_actions"]
+        assert edge.target == "transition"
+        assert edge.label == actions
 
 
 @pytest.mark.integration
 @pytest.mark.usefixtures("single_thread")
 def test_shared_critic_receives_only_global_observations_directly_from_public_inputs() -> None:
-    report = inspect_variants("SwarmBots-PayloadGoalSequence-v0", SHARED_ON_POLICY, model_scale="2.5M")
+    report = inspect_variants("SwarmBots-PayloadGoalSequence-v0", SHARED_PUBLIC, model_scale="2.5M")
     assert not report["errors"]
     for row in report["policies"]:
         assert row["shape"]["global_obs_dim"] > 0
@@ -791,7 +836,7 @@ def test_recurrent_deepset_diagrams_preserve_actor_state_inputs_and_parameter_to
     assert ("state_bridge" in nodes) is actor_state_input
     if actor_state_input:
         assert nodes["state_bridge"].parameters == row["module_parameter_counts"]["critic.actor_state_encoder"]
-        assert "detach last actor state" in nodes["state_bridge"].lines
+        assert any(edge.target == "state_bridge" and "detached per-agent state" in edge.label for edge in diagram.edges)
         assert ("actor_encoder", "state_bridge") in edges
         assert ("state_bridge", "critic_encoder") in edges
         assert (("state_bridge", "critic_encoder2") in edges) is independent_encoders

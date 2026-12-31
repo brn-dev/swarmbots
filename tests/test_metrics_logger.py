@@ -355,6 +355,7 @@ class MetricsLoggerTests(unittest.TestCase):
                         "entropy": compute_summary_statistics([-0.4, -0.2]),
                         "target_entropy": compute_summary_statistics([-0.25]),
                         "actor_updated": compute_summary_statistics([0.0, 1.0]),
+                        "shared_encoder_nop_loss_scaled": mean_std(0.125),
                         "replay_size": 10_000,
                         "random_actions": True,
                         "training_skipped": True,
@@ -374,6 +375,7 @@ class MetricsLoggerTests(unittest.TestCase):
                         self.assertNotIn("detailed_diagnostic", output)
                         if console_level == "minimal":
                             self.assertIn("q_loss: 1.500", output)
+                            self.assertIn("s_nop: 0.125", output)
                             for field in (
                                 "clip: 0.150", "ev: 0.750", "q_pi: 3.000", "q_tgt: 2.000",
                                 "ent: -0.300", "ent_tgt: -0.250", "pi_upd: 0.50",
@@ -407,6 +409,7 @@ class MetricsLoggerTests(unittest.TestCase):
                         for key in (
                             "clip_frac__mean", "expl_var__mean", "q_pi__mean", "target_q__mean",
                             "entropy__mean", "target_entropy__mean", "actor_updated__mean",
+                            "shared_encoder_nop_loss_scaled__mean",
                             "replay_size", "random_actions", "training_skipped",
                         ):
                             self.assertEqual(key in saved, persistence_level != "return_success")

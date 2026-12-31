@@ -4,7 +4,7 @@ from typing import Any, cast
 import torch
 
 from swarmbots.learn.algos.off_policy.nop import SACNOPSequenceBatch
-from swarmbots.learn.algos.sac.tmasac_policy import TMASACPolicy
+from swarmbots.learn.algos.sac.tmasac_policy import TMASACPolicy, TMASACPolicyConfig
 
 
 class SegmentTMASACPolicy(TMASACPolicy):
@@ -13,6 +13,12 @@ class SegmentTMASACPolicy(TMASACPolicy):
     The scalar temporal state is deliberately meaningless. It only makes recurrent replay
     record the same checkpoint-aligned candidate starts used by genuinely recurrent actors.
     """
+
+    @staticmethod
+    def _validate_config(config: TMASACPolicyConfig) -> None:
+        if config.joint_shared_encoder:
+            raise ValueError("Joint encoder training is unsupported with segment replay.")
+        TMASACPolicy._validate_config(config)
 
     @property
     def recurrent_critic(self) -> bool:

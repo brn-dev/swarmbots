@@ -505,7 +505,7 @@ def test_off_policy_presets_retain_algorithm_specific_defaults(variant: str) -> 
 @pytest.mark.integration
 @pytest.mark.parametrize("variant", [
     "masac__deepset_critic", "masac__gated_deepset_critic",
-    "tmasac", "tmasac_dec", "tmasac__no_nop", "tmasac__lstm", "tmasac__slstm",
+    "tmasac", "tmasac__shared", "tmasac_dec", "tmasac__no_nop", "tmasac__lstm", "tmasac__slstm",
 ])
 @pytest.mark.parametrize("override", [False, True])
 def test_sac_presets_share_tmasac_training_defaults_and_honor_overrides(variant: str, override: bool) -> None:
@@ -525,6 +525,14 @@ def test_sac_presets_share_tmasac_training_defaults_and_honor_overrides(variant:
         assert algorithm.target_entropy == target
     finally:
         algorithm.env.close()
+
+
+@pytest.mark.integration
+def test_joint_tmasac_rejects_recurrent_encoder_override() -> None:
+    options = _training_kwargs()
+    options["policy_kwargs"]["tmasac_recurrent_shared_encoder"] = True
+    with pytest.raises(ValueError, match="requires feedforward TMASAC"):
+        make_training("SwarmBots-WallEasy-v0", "tmasac__shared", rollout_steps_per_env=64, **options)
 
 
 def test_variants_expose_only_canonical_architectures_and_ablations() -> None:
@@ -549,6 +557,7 @@ def test_variants_expose_only_canonical_architectures_and_ablations() -> None:
         "mat_ind__lstm",
         "mat_qcx__lstm",
         "tmasac",
+        "tmasac__shared",
         "tmasac_dec",
         "tmasac__slstm",
         "tmasac__lstm",
@@ -573,6 +582,7 @@ def test_variants_expose_only_canonical_architectures_and_ablations() -> None:
         "tmatd3",
         "tmatd3_dec",
         "tmasac",
+        "tmasac__shared",
         "tmasac_dec",
         "tmasac__slstm",
         "tmasac__lstm",

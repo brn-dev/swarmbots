@@ -70,12 +70,7 @@ class TMASACPolicyConfig:
     compile_mode: str = "default"
     action_net_init_gain: float = 0.01
     scenario_encoder_config: TMASACScenarioEncoderConfig | None = None
-
-
-
-
-
-
+    joint_shared_encoder: bool = False
 
 
 class TMASACPolicy(BaseSACPolicy):
@@ -112,6 +107,11 @@ class TMASACPolicy(BaseSACPolicy):
         self.actor_head_kind = self._normalize_actor_head_kind(config.actor_head_config.kind)
         self.nop_latent_source = normalize_nop_latent_source(config.nop_config.latent_source)
         self.share_observation_encoder = config.shared_encoder_config is not None
+        if config.joint_shared_encoder:
+            if not self.share_observation_encoder:
+                raise ValueError("Joint encoder training requires a shared observation encoder.")
+            if config.nop_config.enabled and self.nop_latent_source is not SACNOPLatentSource.SHARED_ENCODER:
+                raise ValueError("Joint encoder training requires shared_encoder as the NOP source.")
         if (
                 self.actor_head_kind is TMASACActorHeadKind.DECENTRALIZED
                 and self.share_observation_encoder
@@ -195,6 +195,8 @@ class TMASACPolicy(BaseSACPolicy):
         )
         if self.nop_latent_source is SACNOPLatentSource.SHARED_ENCODER and self.shared_encoder_config is None:
             raise ValueError("SACNOPLatentSource.SHARED_ENCODER requires a shared observation encoder.")
+        if config.joint_shared_encoder:
+            self.actor_encoder_config = self.shared_encoder_config
 
         self.shared_observation_encoder = (
             None
@@ -204,35 +206,31 @@ class TMASACPolicy(BaseSACPolicy):
                 global_obs_dim=critic_global_obs_dim,
             )
         )
-        self.shared_observation_encoder_target = (
-            None
-            if self.shared_encoder_config is None
-            else self._build_observation_encoder(
+        if config.joint_shared_encoder:
+            # Copying the target preserves the regular actor's initialization order and RNG state.
+            self.shared_observation_encoder_target = copy.deepcopy(self.shared_observation_encoder)
+        elif self.shared_encoder_config is not None:
+            self.shared_observation_encoder_target = self._build_observation_encoder(
                 self.shared_encoder_config,
                 global_obs_dim=critic_global_obs_dim,
             )
-        )
-        if self.shared_observation_encoder is not None and self.shared_observation_encoder_target is not None:
             self.shared_observation_encoder_target.load_state_dict(self.shared_observation_encoder.state_dict())
-            for parameter in self.shared_observation_encoder_target.parameters():
-                parameter.requires_grad_(False)
+        else:
+            self.shared_observation_encoder_target = None
+        if self.shared_observation_encoder_target is not None:
+            self.shared_observation_encoder_target.requires_grad_(False)
 
-        actor_local_input_dim = (
-            self.local_obs_dim
-            if self.shared_encoder_config is None
-            else self.shared_encoder_config.d_model
-        )
-        actor_global_input_dim = 0 if self.shared_encoder_config is not None else actor_global_obs_dim
         critic_local_input_dim = (
             self.local_obs_dim
             if self.shared_encoder_config is None
             else self.shared_encoder_config.d_model
         )
-        critic_global_input_dim = 0 if self.shared_encoder_config is not None else critic_global_obs_dim
+        shared_prefix = self.share_observation_encoder and not config.joint_shared_encoder
+        critic_global_input_dim = 0 if shared_prefix else critic_global_obs_dim
 
-        self._actor_encoder = self._build_actor_encoder(
-            local_obs_dim=actor_local_input_dim,
-            global_obs_dim=actor_global_input_dim,
+        self._actor_encoder = None if config.joint_shared_encoder else self._build_actor_encoder(
+            local_obs_dim=critic_local_input_dim,
+            global_obs_dim=0 if shared_prefix else actor_global_obs_dim,
         )
         self.actor_head = self._build_actor_head()
         self.action_dist = HybridActionDistribution(
@@ -267,6 +265,8 @@ class TMASACPolicy(BaseSACPolicy):
 
     @property
     def actor_encoder(self) -> nn.Module:
+        if self.config.joint_shared_encoder:
+            return self.shared_observation_encoder
         return self._actor_encoder
 
     def train(self, mode: bool = True) -> Self:
@@ -465,6 +465,7 @@ class TMASACPolicy(BaseSACPolicy):
             agent_mask: torch.Tensor | None = None,
             scenario_ids: torch.Tensor | None = None,
             time_mask: torch.Tensor | None = None,
+            shared_latents: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         (
             critic_local_inputs,
@@ -480,6 +481,7 @@ class TMASACPolicy(BaseSACPolicy):
             scenario_ids=scenario_ids,
             target=False,
             time_mask=time_mask,
+            shared_latents=shared_latents,
         )
         q1, q2, _nop_latents = self.critic(
             local_obs=critic_local_inputs,
@@ -502,6 +504,7 @@ class TMASACPolicy(BaseSACPolicy):
             agent_mask: torch.Tensor | None = None,
             scenario_ids: torch.Tensor | None = None,
             time_mask: torch.Tensor | None = None,
+            shared_latents: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor | None]:
         (
             critic_local_inputs,
@@ -517,6 +520,7 @@ class TMASACPolicy(BaseSACPolicy):
             scenario_ids=scenario_ids,
             target=False,
             time_mask=time_mask,
+            shared_latents=shared_latents,
         )
         q1, q2, critic_latents = self.critic(
             local_obs=critic_local_inputs,
@@ -620,7 +624,7 @@ class TMASACPolicy(BaseSACPolicy):
             time_mask=time_mask,
         )
         actor_encoder = (
-            self._actor_encoder
+            self.actor_encoder
             if self._compiled_actor_encoder is None
             else self._compiled_actor_encoder
         )
@@ -640,12 +644,12 @@ class TMASACPolicy(BaseSACPolicy):
             agent_mask=agent_mask,
             scenario_ids=scenario_ids,
         )
-        return self._actor_encoder(actor_local_inputs, actor_global_inputs, agent_mask=agent_mask)
+        return self.actor_encoder(actor_local_inputs, actor_global_inputs, agent_mask=agent_mask)
 
     def actor_parameters(self) -> list[nn.Parameter]:
         return list(self._iter_parameters(
             self.actor_scenario_encoder,
-            self.actor_encoder,
+            self._actor_encoder,
             self.actor_head,
             self.action_dist,
             self.actor_nop,
@@ -738,6 +742,7 @@ class TMASACPolicy(BaseSACPolicy):
                 else serialize_dataclass(self.shared_encoder_config)
             ),
             "share_observation_encoder": self.share_observation_encoder,
+            "joint_shared_encoder": self.config.joint_shared_encoder,
             "actor_head_config": serialize_dataclass(self.config.actor_head_config),
             "critic_config": serialize_dataclass(self.config.critic_config),
             "act_fn_cls": serialize_value(self.act_fn_cls),
@@ -765,7 +770,7 @@ class TMASACPolicy(BaseSACPolicy):
         metrics = {
             "shared_observation_encoder": self._module_grad_norm(self.shared_observation_encoder),
             "shared_observation_encoder_target": self._module_grad_norm(self.shared_observation_encoder_target),
-            "actor_encoder": self._module_grad_norm(self.actor_encoder),
+            "actor_encoder": self._module_grad_norm(self._actor_encoder),
             "actor_head": self._module_grad_norm(self.actor_head),
             "action_dist": self._module_grad_norm(self.action_dist),
             "critic": self._module_grad_norm(self.critic),
@@ -827,7 +832,7 @@ class TMASACPolicy(BaseSACPolicy):
             scenario_ids=scenario_ids,
             time_mask=self._normalize_scenario_time_mask(time_mask, global_obs),
         )
-        if self.shared_observation_encoder is None:
+        if self.shared_observation_encoder is None or self.config.joint_shared_encoder:
             return local_obs, global_obs
         shared_latents = self.encode_shared_observations(
             local_obs=local_obs,
@@ -848,12 +853,17 @@ class TMASACPolicy(BaseSACPolicy):
             scenario_ids: torch.Tensor | None,
             target: bool,
             time_mask: torch.Tensor | None = None,
+            shared_latents: torch.Tensor | None = None,
     ) -> tuple[
         torch.Tensor,
         torch.Tensor,
         torch.Tensor | None,
         torch.Tensor | None,
     ]:
+        if shared_latents is not None:
+            if target or not self.config.joint_shared_encoder or scenario_ids is not None:
+                raise ValueError("Cached public features require an online joint TMASAC critic.")
+            return shared_latents, global_obs, hidden_local_vars, hidden_global_vars
         scenario_encoder = (
             self.critic_scenario_encoder_target
             if target
@@ -1080,7 +1090,8 @@ class TMASACPolicy(BaseSACPolicy):
                 fullgraph=True,
             )
         else:
-            self._actor_encoder = self._compile_module(self._actor_encoder)
+            if self._actor_encoder is not None:
+                self._actor_encoder = self._compile_module(self._actor_encoder)
             if self.action_dist.compile_friendly:
                 self._compiled_actor_actions_and_log_probs = self._compile_callable(
                     self._actor_actions_and_log_probs_impl,

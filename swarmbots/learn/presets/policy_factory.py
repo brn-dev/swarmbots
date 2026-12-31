@@ -300,6 +300,7 @@ def _make_base_policy(
     rmat_actor_inter_module_mlp: bool = False,
     tmasac_actor_state_critic_input_config: ActorStateCriticInputConfig | None = None,
     tmasac_shared_encoder_num_layers: int | None = None,
+    tmasac_joint_shared_encoder: bool = False,
     tmasac_recurrent_shared_encoder: bool = False,
     tmasac_actor_encoder_num_layers: int = 2,
     tmasac_critic_encoder_num_layers: int = 2,
@@ -468,6 +469,14 @@ def _make_base_policy(
         d_model=dec_d_model, nhead=dec_nhead, add_agent_embeddings=mat_add_agent_embeddings,
         assume_agent_mask_is_active_prefix=assume_agent_mask_is_active_prefix,
     )
+    if tmasac_joint_shared_encoder:
+        if policy_variant != "tmasac" or tmasac_recurrent_shared_encoder:
+            raise ValueError("Joint encoder training requires feedforward TMASAC.")
+        # There is only one encoder on the actor path, including at custom scales.
+        if tmasac_shared_encoder_num_layers is None:
+            tmasac_shared_encoder_num_layers = tmasac_actor_encoder_num_layers
+        else:
+            tmasac_actor_encoder_num_layers = tmasac_shared_encoder_num_layers
     if not _is_off_policy_variant(policy_variant):
         return build_on_policy(
             env=env, policy_variant=policy_variant, context=context, encoders=encoders,
@@ -493,6 +502,7 @@ def _make_base_policy(
         td3_actor_state_critic_input_config=td3_actor_state_critic_input_config,
         tmasac_recurrent_shared_encoder=tmasac_recurrent_shared_encoder,
         tmasac_shared_encoder_num_layers=tmasac_shared_encoder_num_layers,
+        tmasac_joint_shared_encoder=tmasac_joint_shared_encoder,
         tmasac_actor_encoder_num_layers=tmasac_actor_encoder_num_layers,
         tmasac_critic_encoder_num_layers=tmasac_critic_encoder_num_layers,
         tmasac_actor_head_kind=tmasac_actor_head_kind,
