@@ -62,6 +62,19 @@ For architecture comparisons, `list_variants(include_hidden=True)` also lists co
 
 The [algorithm references](references.md#algorithm-origins) link each learner to its source papers and model diagrams. The [method differences](#differences-from-the-original-multi-agent-methods) explain how these adaptations affect comparisons with original implementations.
 
+## Training losses
+
+The [methods guide](https://docs.swarmbots.dev/methods/#losses) shows the equations for the selected preset. The coefficients refer to the defaults in `make_training`. Changes to the training configuration can alter both the loss weights and how the learner averages contributions from different robots.
+
+| Learner | How robot actions enter the loss |
+| --- | --- |
+| [PPO](https://docs.swarmbots.dev/methods/?variant=ppo#losses) | The learner multiplies the active robots' likelihood ratios and clips the product once per team step. |
+| [MAPPO](https://docs.swarmbots.dev/methods/?variant=mappo__deepset_critic#losses) and [MAT](https://docs.swarmbots.dev/methods/?variant=mat_qcx#losses) | The learner clips each robot's ratio separately using the same team advantage. The entropy term still uses the joint ratio. |
+| [MADDPG](https://docs.swarmbots.dev/methods/?variant=maddpg__deepset_critic#losses), [MATD3](https://docs.swarmbots.dev/methods/?variant=matd3__deepset_critic#losses) and [TMATD3](https://docs.swarmbots.dev/methods/?variant=tmatd3#losses) | The actor maximizes the first critic head's estimate of team value through the current actions of all active robots. |
+| [MASAC](https://docs.swarmbots.dev/methods/?variant=masac__deepset_critic#losses) and [TMASAC](https://docs.swarmbots.dev/methods/?variant=tmasac#losses) | The actor uses the lower of two team Q estimates. The entropy term averages log probabilities over active robots within each world. |
+
+When enabled, [next-observation prediction](https://docs.swarmbots.dev/methods/#prediction) adds an auxiliary loss to the PPO objective or the off-policy critic loss. Each target group contributes a separate mean over valid predictions.
+
 ## Training defaults
 
 The Python helper and the runnable example share a default policy and hardware configuration. They differ in training budget and in whether evaluation and recording run automatically.
