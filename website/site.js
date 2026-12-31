@@ -8,19 +8,20 @@ function setupDemo() {
   const examples = byId("examples");
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   const tasks = {
-    wall: { title: "PO Wall", model: "TMASAC", trainingClips: [4, 5], variants: ["", "-b", "-c"] },
-    opening: { title: "FindOpening", model: "TMASAC + sLSTM", trainingClips: [4], variants: ["", "-b"] },
+    wall: { title: "PO Wall", model: "TMASAC", variants: ["", "-b", "-c"] },
+    opening: { title: "FindOpening", model: "TMASAC + sLSTM", variants: ["", "-b"] },
   };
+  const trainingSizes = [4, 5];
   const zeroShotSizes = [2, 6, 8, 10];
   let task = "wall";
-  let units = 4;
+  let units = trainingSizes[0];
   let index = 0;
 
   function showClip() {
     const { title, model, variants } = tasks[task];
     const total = units === 10 ? variants.length : 1;
     const filename = "media/" + task + "-" + units + variants[index];
-    const steps = units === 5 ? "150M" : "100M";
+    const steps = task === "wall" && units === 5 ? "150M" : "100M";
     for (const button of taskButtons) {
       button.setAttribute("aria-pressed", button.dataset.task === task);
     }
@@ -57,12 +58,10 @@ function setupDemo() {
   function setTask(nextTask) {
     task = nextTask;
     index = 0;
-    const { trainingClips } = tasks[task];
-    if (!trainingClips.includes(units) && !zeroShotSizes.includes(units)) units = trainingClips[0];
-    byId("training-counts").replaceChildren(...trainingClips.map(countButton));
     showClip();
   }
 
+  byId("training-counts").replaceChildren(...trainingSizes.map(countButton));
   byId("zero-shot-counts").replaceChildren(...zeroShotSizes.map(countButton));
   for (const button of taskButtons) {
     button.addEventListener("click", () => setTask(button.dataset.task));

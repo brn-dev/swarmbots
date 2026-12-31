@@ -26,7 +26,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: brn-dev/swarmbots-media
-          ref: 50c8d35d7aaf93f0933a0bc06418f01131601bc2
+          ref: f54a649a9be64e00bf59f5c3957a05c2391d8ddb
           path: .tmp/swarmbots-media
           persist-credentials: false
       - name: Build homepage

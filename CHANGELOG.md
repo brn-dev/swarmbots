@@ -8,7 +8,7 @@
 - The [methods guide](https://docs.swarmbots.dev/methods/?variant=tmasac#layers) now pairs architecture diagrams with layer dimensions and parameter counts. Existing viewer links open the corresponding model and size in the guide.
 - The [project homepage](https://swarmbots.dev/), [documentation](https://docs.swarmbots.dev/) and [experiment results](https://results.swarmbots.dev/) are now available under `swarmbots.dev`. They share a cyan palette, and score labels adjust to the background for readability.
 - The homepage highlights [benchmark results](https://results.swarmbots.dev/) and invites research feedback in [GitHub Discussions](https://github.com/brn-dev/swarmbots/discussions). The homepage and guides clarify which swarm sizes were used in training, how policies were evaluated, and what the example commands produce.
-- The [homepage](https://swarmbots.dev/) groups the video examples by swarm size. Training used four and five robots. The recordings with two, six, eight and ten robots show zero-shot generalization.
+- The [homepage](https://swarmbots.dev/) shows both FindOpening and wall traversal at the two training sizes of four and five robots. The recordings with two, six, eight and ten robots show zero-shot generalization.
 
 ## 0.1.0a5 - 2026-12-20
 
