@@ -60,7 +60,7 @@ In `mappo__shared`, the encoder applies the same network to each agent separatel
 
 For architecture comparisons, `list_variants(include_hidden=True)` also lists controls with NOP disabled and presets with gated Deep Set critics (`maddpg__gated_deepset_critic`, `matd3__gated_deepset_critic`, and `masac__gated_deepset_critic`). Training and recording commands accept these exact names.
 
-The [references guide](references.md) maps learners to their original papers. The [method differences](#differences-from-the-original-multi-agent-methods) explain how these adaptations affect comparisons with original implementations.
+The [algorithm references](references.md#algorithm-origins) link each learner to its source papers and model diagrams. The [method differences](#differences-from-the-original-multi-agent-methods) explain how these adaptations affect comparisons with original implementations.
 
 ## Training defaults
 

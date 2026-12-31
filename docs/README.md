@@ -28,7 +28,7 @@ The [standalone PyTorch PPO example](../examples/README.md#train-without-the-inc
 | Learning curves and training-seed comparisons | [Log plotting](log_plotting.md) |
 | Task listing and installed utilities | [Command-line tools](tools.md) |
 | CUDA and compilation setup | [GPU setup and troubleshooting](gpu_setup.md) |
-| Citations and attribution | [References and attribution](references.md) |
+| Related research and citations | [Benchmarks and modular robots](references.md#related-benchmarks-and-modular-robots), [algorithm papers](references.md#algorithm-origins), [BibTeX](../references.bib) |
 
 ## Model reference
 

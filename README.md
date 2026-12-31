@@ -172,7 +172,7 @@ Software citation metadata for the version used in an experiment is available in
 
 The benchmark and policy designs are described in Dominik Baron (2026), *SwarmBots: a GPU-accelerated multi-agent continuous control benchmark with transformer baselines*, master's thesis, Johannes Kepler University Linz ([published thesis](https://resolver.obvsg.at/urn:nbn:at:at-ubl:1-108602), [source and supplementary material](https://github.com/brn-dev/msc-thesis-swarmbots-qcx-tmasac-nop-smb)).
 
-The included learners adapt the original algorithms to a shared team objective. The [method differences](https://docs.swarmbots.dev/learning/#differences-from-the-original-multi-agent-methods) affect comparisons with original implementations. [References and attribution](https://docs.swarmbots.dev/references/) maps learners to their papers and credits the scientific software. Reusable entries are available in [references.bib](https://github.com/brn-dev/swarmbots/blob/main/references.bib).
+The included learners adapt the original algorithms to a shared team objective. The [method differences](https://docs.swarmbots.dev/learning/#differences-from-the-original-multi-agent-methods) affect comparisons with original implementations. The [references guide](https://docs.swarmbots.dev/references/) links each learner to its source papers and compares SwarmBots with related benchmarks. Reusable entries are available in [references.bib](https://github.com/brn-dev/swarmbots/blob/main/references.bib).
 
 ## License
 
