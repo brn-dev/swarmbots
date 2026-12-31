@@ -149,7 +149,24 @@ The default control period is `0.003 * 10 = 0.03` seconds. By default, the envir
 
 Some wall tasks award extra forward progress as a unit approaches the wall and clears the top. This boost increases gradually over a vertical distance of one body radius. Once the unit crosses the far face of the wall, it retains the accumulated progress as it descends. Reward calculations at reset and at each step use the same potential and the wall height for that episode.
 
-Rewards measure progress and task-specific outcomes. Connection topology affects the swarm's physical behavior but carries no direct reward or penalty. The [changelog](../CHANGELOG.md) records changes to rewards and physics that can make scores from different revisions incomparable.
+By default, connection topology affects the swarm's physical behavior but carries no direct reward or penalty. The [changelog](../CHANGELOG.md) records changes to rewards and physics that can make scores from different revisions incomparable.
+
+### Wall isolation penalty and connectivity
+
+Wall, PO Wall and WallMixed support an optional isolation penalty. At each control step, the team reward includes the signed weight `units_without_connections_reward_weight` multiplied by the fraction of active robots with no connected partner. The default weight is zero. With a weight of −0.003 and two of five robots isolated, the contribution is −0.0012. This term appears in `info["reward_terms"]["isolation"]` and is independent of `progress_reward_weight`.
+
+The [isolation study](https://results.swarmbots.dev/#isolation) uses training weights of 0, −0.0015, −0.003 and −0.005. For example, the −0.003 condition uses `scenario_kwargs={"units_without_connections_reward_weight": -0.003}` for training and `scenario_kwargs={"units_without_connections_reward_weight": 0.0}` for evaluation. Both deterministic and stochastic evaluations exclude the penalty.
+
+The following diagnostics appear in `info` even when the weight is zero. They do not enter the policy observations.
+
+| Field | Meaning |
+|---|---|
+| `connected_steps` | Sum over stable control steps of the fraction of active robots with at least one partner. Two disconnected pairs contribute 1 per step, as does a single connected group of four. |
+| `spawn_across` | At least one active robot started beyond the wall centre after reset and any settling. |
+| `success_from_across` | The episode succeeded and `spawn_across` was true. |
+| `new_pass` | At least one robot that started at or before the wall centre has passed a milestone at or beyond the centre. The flag stays set after backtracking. |
+
+The learner records these fields at episode end with the prefix `ep_task_`. The study computes connectivity over a training interval by dividing the sum of `connected_steps` by the sum of episode lengths for the same completed episodes.
 
 ## Payload delivery tasks
 

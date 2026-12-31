@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pytest
 import torch
 
+from swarmbots import make_scenario
 from swarmbots.mjw_env.scenarios.mjw_wall_runtime import (
     WallMJWScenarioRuntime,
     _compute_wall_reward_kernel,
@@ -25,12 +26,14 @@ def _make_runtime(
     runtime.bindings = SimpleNamespace(
         num_envs=1,
         device=device,
+        partner_unit=torch.full((1, num_units, 3), -1, device=device, dtype=torch.long),
         units_active_mask=torch.ones((1, num_units), device=device, dtype=torch.bool)
         if units_active_mask is None
         else torch.tensor([units_active_mask], device=device, dtype=torch.bool),
     )
     runtime.scenario = SimpleNamespace(
         progress_reward_weight=0.5,
+        units_without_connections_reward_weight=0.0,
         forward_reward_weight=0.0,
         forward_reward_wall_boost_factor=1.0,
         forward_reward_wall_boost_distance=None,
@@ -46,6 +49,8 @@ def _make_runtime(
     )
     runtime.progress = torch.zeros((1,), device=device, dtype=torch.float32)
     runtime.wall_y = torch.zeros((1,), device=device, dtype=torch.float32)
+    runtime.connected_steps = torch.zeros_like(runtime.wall_y)
+    runtime.spawn_across = torch.zeros_like(runtime.bindings.units_active_mask)
     runtime._wall_height = None
     runtime.forward_progress_unit_y = torch.zeros((1, num_units), device=device, dtype=torch.float32)
     runtime.wall_pass_absolute_thresholds = torch.tensor([thresholds], device=device, dtype=torch.float32)
@@ -59,8 +64,61 @@ def _make_runtime(
     runtime._wall_pass_rank_weights = torch.zeros((num_units + 1, num_units), device=device, dtype=torch.float32)
     runtime._wall_pass_rank_weights_skew = None
     runtime._num_wall_thresholds = len(thresholds)
+    runtime._approach_threshold_count = sum(t < 0 for t in thresholds)
     runtime._reward_kernel = _compute_wall_reward_kernel
     return runtime
+
+
+@pytest.mark.parametrize("weight", [float("nan"), float("inf"), -float("inf")])
+def test_wall_isolation_weight_must_be_finite(weight: float) -> None:
+    with pytest.raises(ValueError, match="units_without_connections_reward_weight"):
+        make_scenario("SwarmBots-POWallMedium-v0", units_without_connections_reward_weight=weight)
+
+
+def test_isolation_counts_active_robots_with_no_partner_once_per_step() -> None:
+    runtime = _make_runtime(num_units=5, units_active_mask=[True, True, True, True, False])
+    runtime.scenario.units_without_connections_reward_weight = -0.003
+    runtime._get_unit_y = lambda: torch.zeros(1, 5)
+    stable = torch.tensor([True])
+    runtime.bindings.partner_unit[0, :3] = torch.tensor([[1, 2, -1], [0, -1, -1], [-1, -1, 0]])
+    first = runtime.compute_step_rewards(stable_mask=stable)
+    assert first.info["connected_steps"].item() == 0.75
+    assert first.info["reward_terms"]["isolation"].item() == pytest.approx(-0.003 / 4)
+    assert first.reward.item() == pytest.approx(-0.003 / 4)
+    assert first.info["progress_reward"].item() == 0.0
+
+    # Two disconnected pairs still give every active robot a partner.
+    runtime.bindings.partner_unit[0, 0, 1] = -1
+    runtime.bindings.partner_unit[0, 2, 2] = 3
+    runtime.bindings.partner_unit[0, 3, 0] = 2
+    second = runtime.compute_step_rewards(stable_mask=stable)
+    assert second.info["connected_steps"].item() == 1.75
+    assert first.info["connected_steps"].item() == 0.75
+    assert second.reward.item() == 0.0
+
+    runtime.bindings.partner_unit.fill_(-1)
+    third = runtime.compute_step_rewards(stable_mask=stable)
+    assert third.info["connected_steps"].item() == 1.75
+    assert third.reward.item() == pytest.approx(-0.003)
+
+
+def test_wall_diagnostics_distinguish_initial_position_from_a_new_pass() -> None:
+    runtime = _make_runtime(num_units=2, wall_pass_absolute_thresholds=[0.2, -0.1])
+    runtime.scenario.wall_success_threshold = 0.5
+    runtime.spawn_across[0, 0] = True
+    stable = torch.tensor([True])
+    runtime._get_unit_y = lambda: torch.tensor([[0.6, -0.05]])
+    before = runtime.compute_step_rewards(stable_mask=stable)
+    assert before.info["spawn_across"].item() == 1.0
+    assert before.info["success_from_across"].item() == 0.0
+    assert before.info["new_pass"].item() == 0.0
+
+    runtime._get_unit_y = lambda: torch.tensor([[-0.5, 0.3]])
+    assert runtime.compute_step_rewards(stable_mask=stable).info["new_pass"].item() == 1.0
+    runtime._get_unit_y = lambda: torch.tensor([[-0.5, -0.5]])
+    assert runtime.compute_step_rewards(stable_mask=stable).info["new_pass"].item() == 1.0
+    runtime._get_unit_y = lambda: torch.tensor([[0.6, 0.6]])
+    assert runtime.compute_step_rewards(stable_mask=stable).info["success_from_across"].item() == 1.0
 
 
 def test_wall_pass_reward_is_only_issued_once_per_threshold() -> None:
@@ -95,9 +153,11 @@ def test_wall_rewards_preserve_unstable_world_history_without_blocking_stable_wo
     runtime.scenario.swarm = SimpleNamespace(body_radius=0.1)
     runtime.bindings.num_envs = 2
     runtime.bindings.units_active_mask = torch.ones((2, 2), dtype=torch.bool)
+    runtime.bindings.partner_unit = torch.tensor([[[1], [0]], [[1], [0]]])
+    runtime.scenario.units_without_connections_reward_weight = -0.003
     state_names = (
         "progress", "forward_progress_unit_y", "next_threshold_for_unit", "passed_thresholds_mask",
-        "wall_climb_potential", "wall_climb_done_mask", "_hidden_local_obs",
+        "wall_climb_potential", "wall_climb_done_mask", "_hidden_local_obs", "connected_steps", "spawn_across",
     )
     for name in (*state_names, "wall_y", "wall_pass_absolute_thresholds"):
         value = getattr(runtime, name)
@@ -109,6 +169,7 @@ def test_wall_rewards_preserve_unstable_world_history_without_blocking_stable_wo
     runtime._hidden_local_obs[1] = 7.0
     runtime.wall_climb_potential[1] = 0.75
     runtime.wall_climb_done_mask[1] = True
+    runtime.connected_steps[1] = 3.5
     original_states = {name: getattr(runtime, name).clone() for name in state_names}
     original_buffers = {name: getattr(runtime, name) for name in state_names}
     runtime._get_unit_y = lambda: torch.tensor([[0.6, 0.6], [torch.nan, torch.nan]])
@@ -116,6 +177,7 @@ def test_wall_rewards_preserve_unstable_world_history_without_blocking_stable_wo
 
     result = runtime.compute_step_rewards(stable_mask=torch.tensor([True, False]))
 
+    assert result.info["connected_steps"].tolist() == [1.0, 3.5]
     assert result.info["wall_pass_reward"][0] > 0.0
     torch.testing.assert_close(runtime.next_threshold_for_unit[0], torch.ones(2, dtype=torch.long))
     assert runtime.passed_thresholds_mask[0].all()
@@ -384,6 +446,7 @@ def test_wall_success_termination_uses_separate_threshold_for_active_units_in_mj
 
 def test_wall_success_termination_requires_at_least_one_active_unit_in_mjw() -> None:
     runtime = _make_runtime(num_units=3, wall_pass_reward_weight=0.0, units_active_mask=[False, False, False])
+    runtime.scenario.units_without_connections_reward_weight = -0.003
     runtime.scenario.wall_success_threshold = 1.0
     runtime.wall_y = torch.tensor([1.0], dtype=torch.float32)
     stable_mask = torch.tensor([True], dtype=torch.bool)
@@ -393,6 +456,8 @@ def test_wall_success_termination_requires_at_least_one_active_unit_in_mjw() -> 
 
     assert not bool(result.terminations[0])
     assert not bool(result.info["success"][0])
+    assert result.info["connected_steps"].item() == 0.0
+    assert result.info["reward_terms"]["isolation"].item() == 0.0
 
 
 def test_wall_success_reward_is_added_once_to_weighted_progress_reward_in_mjw() -> None:

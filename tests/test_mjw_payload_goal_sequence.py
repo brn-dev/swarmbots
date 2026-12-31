@@ -439,7 +439,9 @@ def test_sequence_progress_only_counts_sequence_episodes_in_mixed_training() -> 
         append_episode_infos(episode_infos=episodes, infos=info, dones=terminated | truncated)
 
     assert [episode["scenario_name"] for episode in episodes] == [wall, TASK]
-    assert not any(key.startswith("task/") for key in episodes[0])
+    assert {key for key in episodes[0] if key.startswith("task/")} == {
+        "task/connected_steps", "task/spawn_across", "task/success_from_across", "task/new_pass",
+    }
     assert {key: value for key, value in episodes[1].items() if key.startswith("task/")} == {
         "task/goals_completed": 1., "task/goal_1_reached": 1., "task/goal_2_reached": 0., "task/goal_3_reached": 0.,
     }

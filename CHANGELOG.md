@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Wall tasks now report connectivity and crossing diagnostics. The [optional isolation penalty](docs/scenarios.md#wall-isolation-penalty-and-connectivity) defaults to zero, preserving the registered rewards.
 - Added `tmasac__shared`. The actor, twin critics and next-observation predictor train a common public observation encoder. The preset matches the regular TMASAC actor at each model scale.
 - Model diagrams distinguish self-attention across robots from per-agent LSTM or sLSTM memory across time. They also show which actor state enters the TMASAC critic.
 - The [methods guide](https://docs.swarmbots.dev/methods/?variant=tmasac#layers) now pairs architecture diagrams with layer dimensions and parameter counts. Existing viewer links open the corresponding model and size in the guide.

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Callable
+from typing import Callable, NamedTuple
 
 import mujoco
 import numpy as np
@@ -142,6 +142,13 @@ def _compute_wall_climb_done_mask_torch(
     return crossed_wall_y & units_active_mask
 
 
+class _WallDiagnostics(NamedTuple):
+    isolation_reward: torch.Tensor
+    connected_fraction: torch.Tensor
+    started_across: torch.Tensor
+    new_pass: torch.Tensor
+
+
 WallRewardOutput = tuple[
     torch.Tensor,
     torch.Tensor,
@@ -153,6 +160,7 @@ WallRewardOutput = tuple[
     torch.Tensor,
     torch.Tensor,
     torch.Tensor,
+    _WallDiagnostics,
 ]
 
 
@@ -185,6 +193,10 @@ def _compute_wall_reward_kernel(
     forward_reward_wall_boost_distance: float,
     forward_reward_wall_boost_height_margin: float,
     unit_ground_z: float,
+    partner_unit: torch.Tensor,
+    units_without_connections_reward_weight: float,
+    spawn_across: torch.Tensor,
+    approach_threshold_count: int,
 ) -> WallRewardOutput:
     safe_unit_y = torch.where(stable_mask.unsqueeze(1), unit_y, torch.zeros_like(unit_y))
     capped_unit_y = torch.minimum(safe_unit_y, forward_reward_cap_y.unsqueeze(1))
@@ -206,15 +218,19 @@ def _compute_wall_reward_kernel(
         new_progress = masked_mean(forward_progress_unit_potential, units_active_mask, dim=1)
         progress_delta = masked_mean(unit_forward_delta, units_active_mask, dim=1)
 
+    active_units_count = units_active_mask.sum(dim=-1)
+    valid = stable_mask & (active_units_count > 0)
+    isolated = (partner_unit < 0).all(dim=-1) & units_active_mask
+    isolated_fraction = isolated.sum(dim=-1).float() / active_units_count.clamp_min(1)
+
     wall_pass_reward = torch.zeros_like(progress, dtype=torch.float32)
     latched_thresholds = next_threshold_for_unit
     if wall_pass_absolute_thresholds.shape[1] > 0:
         total_passed = (safe_unit_y.unsqueeze(-1) > wall_pass_absolute_thresholds.unsqueeze(1)).sum(dim=-1)
         delta_passed = torch.clamp(total_passed - next_threshold_for_unit, min=0)
-        delta_passed = delta_passed * units_active_mask.to(dtype=delta_passed.dtype)
+        delta_passed = delta_passed * (units_active_mask & stable_mask.unsqueeze(1))
         latched_thresholds = next_threshold_for_unit + delta_passed
 
-        active_units_count = units_active_mask.sum(dim=-1)
         if wall_pass_reward_skew == 0.0:
             crossed_rank_weight_sum = delta_passed.sum(dim=-1).to(dtype=torch.float32)
         else:
@@ -232,7 +248,6 @@ def _compute_wall_reward_kernel(
             )
             crossed_rank_weight_sum = (rank_weights.unsqueeze(1) * crossed_rank_mask.to(dtype=torch.float32)).sum(dim=(1, 2))
         denom = active_units_count * max(num_wall_thresholds, 1)
-        valid = stable_mask & (denom > 0)
         wall_pass_reward = torch.where(
             valid,
             (
@@ -295,6 +310,14 @@ def _compute_wall_reward_kernel(
     wall_pass_reward = wall_pass_reward * float(progress_reward_weight)
     wall_climb_reward = wall_climb_reward * float(progress_reward_weight)
 
+    # A milestone on the approach side of the wall does not count as a crossing.
+    new_pass = units_active_mask & ~spawn_across & (latched_thresholds > approach_threshold_count)
+    diagnostics = _WallDiagnostics(
+        isolation_reward=torch.where(valid, isolated_fraction * units_without_connections_reward_weight, 0.0),
+        connected_fraction=torch.where(valid, 1.0 - isolated_fraction, 0.0),
+        started_across=spawn_across.any(dim=-1),
+        new_pass=new_pass.any(dim=-1),
+    )
     return (
         new_progress,
         progress_reward,
@@ -306,6 +329,7 @@ def _compute_wall_reward_kernel(
         new_wall_climb_done_mask,
         passed_thresholds_mask,
         forward_progress_unit_potential,
+        diagnostics,
     )
 
 
@@ -364,9 +388,7 @@ class _WallCPUResetSettler(BaseMJWCPUResetSettler):
         )
         if self.scenario.wall_climb_reward_weight == 0.0:
             wall_climb_potential = np.zeros((active_mask.shape[0],), dtype=np.float32)
-            wall_climb_done_mask = np.zeros((active_mask.shape[0],), dtype=bool)
         else:
-            wall_climb_done_mask = (unit_y > wall_y) & active_mask
             wall_climb_potential = _compute_wall_climb_potential_np(
                 unit_y=unit_y,
                 unit_z=unit_z,
@@ -384,7 +406,7 @@ class _WallCPUResetSettler(BaseMJWCPUResetSettler):
             progress=progress,
             forward_progress_unit_y=forward_progress_unit_y,
             wall_climb_potential=wall_climb_potential,
-            wall_climb_done_mask=wall_climb_done_mask,
+            wall_climb_done_mask=(unit_y > wall_y) & active_mask,
             next_threshold_for_unit=total_passed.astype(np.int64, copy=False),
             passed_thresholds_mask=passed_thresholds_mask.copy(),
         )
@@ -411,6 +433,8 @@ class WallMJWScenarioRuntime(BaseMJWScenarioRuntime):
         total_thresholds = scenario.total_thresholds
         self.hidden_global_vars = torch.zeros((bindings.num_envs, hidden_global_dim), device=bindings.device, dtype=torch.float32)
         self.wall_y = torch.zeros((bindings.num_envs,), device=bindings.device, dtype=torch.float32)
+        self.connected_steps = torch.zeros_like(self.wall_y)
+        self.spawn_across = torch.zeros_like(bindings.units_active_mask)
         height_options = scenario.wall_height_options
         self._wall_height_options = (
             None if height_options is None else self.wall_y.new_tensor(height_options)
@@ -457,6 +481,7 @@ class WallMJWScenarioRuntime(BaseMJWScenarioRuntime):
         self._wall_pass_rank_weights_skew: float | None = None
         self._threshold_index_np = self._threshold_index_torch.cpu().numpy()
         self._num_wall_thresholds = len(scenario.wall_pass_thresholds)
+        self._approach_threshold_count = sum(t < 0 for t in scenario.wall_pass_thresholds)
         self._cpu_settler = _WallCPUResetSettler(
             scenario=scenario,
             bindings=bindings,
@@ -547,14 +572,12 @@ class WallMJWScenarioRuntime(BaseMJWScenarioRuntime):
             dim=1,
         )
         self.forward_progress_unit_y[world_idx] = forward_progress_unit_y
+        self.wall_climb_done_mask[world_idx] = (
+            (unit_y > self.wall_y[world_idx].unsqueeze(1)) & self.bindings.units_active_mask[world_idx]
+        )
         if self.scenario.wall_climb_reward_weight == 0.0:
             self.wall_climb_potential[world_idx] = 0.0
-            self.wall_climb_done_mask[world_idx] = False
         else:
-            self.wall_climb_done_mask[world_idx] = (
-                (unit_y > self.wall_y[world_idx].unsqueeze(1))
-                & self.bindings.units_active_mask[world_idx]
-            )
             self.wall_climb_potential[world_idx] = _compute_wall_climb_potential_torch(
                 unit_y=unit_y,
                 unit_z=unit_z,
@@ -567,6 +590,11 @@ class WallMJWScenarioRuntime(BaseMJWScenarioRuntime):
             )
         self.next_threshold_for_unit[world_idx] = total_passed
         self.passed_thresholds_mask[world_idx] = self._threshold_index_torch.view(1, 1, -1) < total_passed.unsqueeze(-1)
+        self._reset_wall_metrics(world_idx)
+
+    def _reset_wall_metrics(self, world_idx: torch.Tensor) -> None:
+        self.connected_steps[world_idx] = 0.0
+        self.spawn_across[world_idx] = self.wall_climb_done_mask[world_idx]
 
     def build_cpu_reset_specs(self, *, reset_batch: WallResetBatch) -> list[WallResetSpec]:
         common_specs = self._build_common_reset_specs(common_reset_batch=reset_batch.common)
@@ -636,6 +664,7 @@ class WallMJWScenarioRuntime(BaseMJWScenarioRuntime):
             dtype=self.passed_thresholds_mask.dtype,
         )
         mjw_forward(self.bindings)
+        self._reset_wall_metrics(world_idx)
 
     def compute_step_rewards(self, *, stable_mask: torch.Tensor) -> MJWStepResult:
         unit_y = self._get_unit_y()
@@ -676,6 +705,7 @@ class WallMJWScenarioRuntime(BaseMJWScenarioRuntime):
             wall_climb_done_mask,
             passed_thresholds_mask,
             forward_progress_unit_y,
+            diagnostics,
         ) = self._reward_kernel(
             unit_y,
             unit_z,
@@ -705,6 +735,10 @@ class WallMJWScenarioRuntime(BaseMJWScenarioRuntime):
             forward_reward_wall_boost_distance,
             forward_reward_wall_boost_height_margin,
             unit_ground_z,
+            self.bindings.partner_unit,
+            self.scenario.units_without_connections_reward_weight,
+            self.spawn_across,
+            self._approach_threshold_count,
         )
         copy_masked_rows_(self.progress, new_progress, stable_mask)
         copy_masked_rows_(self.forward_progress_unit_y, forward_progress_unit_y, stable_mask)
@@ -718,10 +752,15 @@ class WallMJWScenarioRuntime(BaseMJWScenarioRuntime):
             float(self.scenario.wall_success_reward) * float(self.scenario.progress_reward_weight)
         )
         progress_reward = progress_reward + wall_success_reward
+        self.connected_steps.add_(diagnostics.connected_fraction)
 
         return MJWStepResult(
-            reward=progress_reward,
+            reward=progress_reward + diagnostics.isolation_reward,
             info={
+                "connected_steps": self.connected_steps.clone(),
+                "spawn_across": diagnostics.started_across.float(),
+                "success_from_across": (diagnostics.started_across & success_terminations).float(),
+                "new_pass": diagnostics.new_pass.float(),
                 "success": success_terminations,
                 "progress_reward": progress_reward,
                 "forward_reward": forward_reward,
@@ -733,6 +772,7 @@ class WallMJWScenarioRuntime(BaseMJWScenarioRuntime):
                     "forward": forward_reward,
                     "wall": wall_pass_reward,
                     "climb": wall_climb_reward,
+                    "isolation": diagnostics.isolation_reward,
                     "success": wall_success_reward,
                 },
             },

@@ -9,7 +9,7 @@ from swarmbots.mjw_env.swarm.mjw_homogeneous_swarm import MJWPreConnectedUnitLoc
 
 @pytest.mark.integration
 @pytest.mark.parametrize("benchmark_id", ALL_BENCHMARK_IDS)
-def test_connection_topology_has_no_direct_effect_on_task_rewards(benchmark_id: str) -> None:
+def test_connection_topology_has_no_direct_effect_on_default_task_rewards(benchmark_id: str) -> None:
     env = make_env(
         benchmark_id,
         num_envs=1,

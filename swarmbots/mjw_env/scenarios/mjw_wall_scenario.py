@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 from typing import Any, Iterable, Sequence
 
 import mujoco
@@ -60,6 +61,7 @@ class MJWWallScenario(BaseMJWScenario):
     randomize_initial_swarm_z_rotation: bool = False
     wall_height_options: Sequence[float] | None = None
     wall_height_observable: bool = False
+    units_without_connections_reward_weight: float = 0.0
 
     def __post_init__(self) -> None:
         self.reset_settle_timestep_scale = finite_positive(
@@ -72,6 +74,9 @@ class MJWWallScenario(BaseMJWScenario):
         if self.action_repeat <= 0:
             raise ValueError(f"Expected action_repeat > 0, got {self.action_repeat}")
         self.potential_reward_discount_factor = float(self.potential_reward_discount_factor)
+        self.units_without_connections_reward_weight = float(self.units_without_connections_reward_weight)
+        if not math.isfinite(self.units_without_connections_reward_weight):
+            raise ValueError("units_without_connections_reward_weight must be finite")
         self.forward_reward_wall_boost_factor = float(self.forward_reward_wall_boost_factor)
         if self.forward_reward_wall_boost_factor < 1.0:
             raise ValueError(
@@ -136,6 +141,8 @@ class MJWWallScenario(BaseMJWScenario):
             "reset_settle_time": self.reset_settle_time,
             "reset_settle_timestep_scale": self.reset_settle_timestep_scale,
             "wall_height": self.wall_height,
+            "units_without_connections_reward_weight": self.units_without_connections_reward_weight,
+            "terminal_info_keys": ("connected_steps", "spawn_across", "success_from_across", "new_pass"),
             **({"wall_height_options": list(self.wall_height_options)} if self.wall_height_options is not None else {}),
             **({"global_obs_layout": WALL_HEIGHT_GLOBAL_OBS_LAYOUT} if self.wall_height_observable else {}),
             "wall_distance": self.wall_distance,
