@@ -14,7 +14,7 @@ function setupDemo() {
   const trainingSizes = [4, 5];
   const zeroShotSizes = [2, 6, 8, 10];
   let task = "wall";
-  let units = trainingSizes[0];
+  let units = 5;
   let index = 0;
 
   function showClip() {
