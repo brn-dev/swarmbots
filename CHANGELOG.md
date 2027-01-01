@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Removed `mat_ind__lstm` and `mat_qcx__lstm` from the preset registry. The low-level policies remain available for earlier experiments.
 - Wall tasks now report connectivity and crossing diagnostics. The [optional isolation penalty](docs/scenarios.md#wall-isolation-penalty-and-connectivity) defaults to zero, preserving the registered rewards.
 - Added `tmasac__shared`. The actor, twin critics and next-observation predictor train a common public observation encoder. The preset matches the regular TMASAC actor at each model scale.
 - Model diagrams distinguish self-attention across robots from per-agent LSTM or sLSTM memory across time. They also show which actor state enters the TMASAC critic.

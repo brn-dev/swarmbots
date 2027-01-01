@@ -40,6 +40,12 @@ from swarmbots.learn.nn_components.feed_forward import MLPConfig
 from swarmbots.learn.nn_components.residual_mlp import ResidualMLP
 
 
+RECURRENT_MAT_CASES = (
+    ("mat_ind", {"policy_variant": "mat_ind__lstm"}),
+    ("mat_qcx", {"policy_variant": "mat_qcx__lstm"}),
+)
+
+
 @pytest.fixture(autouse=True, scope="module")
 def single_thread():
     previous = torch.get_num_threads()
@@ -157,17 +163,19 @@ def test_custom_width_mode_is_available():
 
 
 @pytest.mark.parametrize("scale", list_model_scales())
-@pytest.mark.parametrize("variant", ["mat_ind__lstm", "mat_qcx__lstm", "tmasac__lstm", "tmasac__slstm"])
+@pytest.mark.parametrize(("variant", "overrides"), [
+    *RECURRENT_MAT_CASES, ("tmasac__lstm", {}), ("tmasac__slstm", {}),
+])
 @pytest.mark.parametrize("custom_memory_width", [None, 8])
 def test_fixed_scales_override_existing_recurrent_memory_widths(
-    scale: str, variant: str, custom_memory_width: int | None,
+    scale: str, variant: str, overrides: dict[str, str], custom_memory_width: int | None,
 ) -> None:
     encoder_names = (
         ("encoder_config", "critic_encoder_config") if variant.startswith("mat_") else ("actor_encoder_config",)
     )
     with torch.device("meta"):
-        source = make_policy(variant, "5M-3L", use_nop=False)
-        reference = make_policy(variant, scale, use_nop=False)
+        source = make_policy(variant, "5M-3L", use_nop=False, **overrides)
+        reference = make_policy(variant, scale, use_nop=False, **overrides)
         source_config = source.config
         if custom_memory_width is not None:
             source_config = replace(source_config, **{
@@ -261,12 +269,15 @@ def test_depth_choices_preserve_action_head_budget(variant: str, scales: tuple[s
 
 
 @pytest.mark.parametrize("scale", list_model_scales())
-@pytest.mark.parametrize("variant", [
-    "mat_ind", "mat_dec", "mat_ind__lstm", "mappo__deepset_critic", "tmasac", "masac__deepset_critic",
+@pytest.mark.parametrize(("variant", "overrides"), [
+    ("mat_ind", {}), ("mat_dec", {}), *RECURRENT_MAT_CASES,
+    ("mappo__deepset_critic", {}), ("tmasac", {}), ("masac__deepset_critic", {}),
 ])
-def test_encoders_preserve_local_and_communication_parameter_balance(variant: str, scale: str) -> None:
+def test_encoders_preserve_local_and_communication_parameter_balance(
+    variant: str, overrides: dict[str, str], scale: str,
+) -> None:
     with torch.device("meta"):
-        policy = make_policy(variant, scale, use_nop=False)
+        policy = make_policy(variant, scale, use_nop=False, **overrides)
     actor_encoder = policy.actor_encoder if hasattr(policy, "actor_encoder") else policy.actor.encoder
     critic_encoder = policy.critic_encoder if hasattr(policy, "critic_encoder") else policy.critic.encoder
     if not hasattr(critic_encoder, "layers"):
@@ -539,10 +550,14 @@ def test_low_level_tmasac_shared_backbone_retains_both_private_encoders(scale: s
 
 
 @pytest.mark.parametrize("scale", list_model_scales())
-@pytest.mark.parametrize("variant", ["mat_orig", "mat_ind", "mat_dec", "mat_qcx", "mat_ind__lstm", "mat_qcx__lstm"])
-def test_mat_and_off_policy_critics_use_matching_observation_encoder_layouts(variant: str, scale: str) -> None:
+@pytest.mark.parametrize(("variant", "overrides"), [
+    ("mat_orig", {}), ("mat_ind", {}), ("mat_dec", {}), ("mat_qcx", {}), *RECURRENT_MAT_CASES,
+])
+def test_mat_and_off_policy_critics_use_matching_observation_encoder_layouts(
+    variant: str, overrides: dict[str, str], scale: str,
+) -> None:
     with torch.device("meta"):
-        policy = make_policy(variant, scale, use_nop=False)
+        policy = make_policy(variant, scale, use_nop=False, **overrides)
         reference = make_policy("tmasac", scale, use_nop=False)
     config = policy.critic_encoder_config
     reference_config = reference.config.critic_encoder_config
@@ -791,15 +806,18 @@ def test_fixed_tmasac_supports_mlstm_temporal_overrides(scale: str) -> None:
     assert torch.isfinite(actions).all() and torch.isfinite(log_probs).all()
 
 
-@pytest.mark.parametrize("variant", ["mat_ind__lstm", "mat_qcx__lstm"])
+@pytest.mark.parametrize(("variant", "overrides"), RECURRENT_MAT_CASES)
 @pytest.mark.parametrize("scale", [None, DEFAULT_MODEL_SCALE])
-def test_recurrent_mat_actor_width_and_feedforward_overrides(variant: str, scale: str | None) -> None:
+def test_recurrent_mat_actor_width_and_feedforward_overrides(
+    variant: str, overrides: dict[str, str], scale: str | None,
+) -> None:
     actor_ff = MLPConfig(hidden_dims=[24])
     shared_ff = MLPConfig(hidden_dims=[40])
+    options = dict(overrides, use_nop=False, enc_d_model=32, mat_encoder_transformer_ff_config=shared_ff)
     with torch.device("meta"):
-        baseline = make_policy(variant, scale, use_nop=False, enc_d_model=32, mat_encoder_transformer_ff_config=shared_ff)
+        baseline = make_policy(variant, scale, **options)
         policy = make_policy(
-            variant, scale, use_nop=False, enc_d_model=32, mat_encoder_transformer_ff_config=shared_ff,
+            variant, scale, **options,
             rmat_actor_d_model=16, rmat_actor_transformer_ff_config=actor_ff, rmat_actor_inter_module_mlp=True,
         )
     assert policy.critic_encoder_config == baseline.critic_encoder_config
@@ -814,10 +832,12 @@ def test_recurrent_mat_actor_width_and_feedforward_overrides(variant: str, scale
         assert policy.actor_encoder_config == baseline.actor_encoder_config
 
 
-@pytest.mark.parametrize("variant", ["mat_ind__lstm", "mat_qcx__lstm"])
-def test_recurrent_mat_supports_eight_head_slstm_actor_with_independent_lstm_critic(variant: str) -> None:
+@pytest.mark.parametrize(("variant", "overrides"), RECURRENT_MAT_CASES)
+def test_recurrent_mat_supports_eight_head_slstm_actor_with_independent_lstm_critic(
+    variant: str, overrides: dict[str, str],
+) -> None:
     policy = make_policy(
-        variant, "10M-4L", use_nop=False,
+        variant, "10M-4L", use_nop=False, **overrides,
         rmat_temporal_model_cls=SLSTMTemporalSequenceModel,
         rmat_temporal_model_config=SLSTMTemporalSequenceModelConfig(num_heads=8),
         rmat_critic_temporal_model_cls=LSTMTemporalSequenceModel,
@@ -835,10 +855,10 @@ def test_recurrent_mat_supports_eight_head_slstm_actor_with_independent_lstm_cri
 
 
 @pytest.mark.parametrize("scale", [None, *list_model_scales()])
-@pytest.mark.parametrize("variant", ["mat_ind__lstm", "mat_qcx__lstm"])
+@pytest.mark.parametrize(("variant", "overrides"), RECURRENT_MAT_CASES)
 @pytest.mark.parametrize("specification", ["classes", "configs", "both"])
 def test_recurrent_mat_preserves_independent_per_layer_temporal_specs(
-    scale: str | None, variant: str, specification: str,
+    scale: str | None, variant: str, overrides: dict[str, str], specification: str,
 ) -> None:
     layout = None if scale is None else SCALE_LAYOUTS[scale]
     actor_depth = 2 if layout is None else layout.actor_encoder_layers
@@ -860,7 +880,7 @@ def test_recurrent_mat_preserves_independent_per_layer_temporal_specs(
             configs = [LSTMTemporalSequenceModelConfig()] * depth
         expected[role] = list(zip(classes, configs, strict=True))
     with torch.device("meta"):
-        policy = make_policy(variant, scale, use_nop=False, **options)
+        policy = make_policy(variant, scale, use_nop=False, **overrides, **options)
     for role, temporal_specs in expected.items():
         encoder = getattr(policy, role + "_encoder")
         for layer, (model_class, config) in zip(encoder.layers, temporal_specs, strict=True):
@@ -899,10 +919,12 @@ def test_mixed_tmasac_temporal_specs_support_eight_head_slstm_layers(scale: str)
     assert isinstance(policy.actor_encoder.layers[-1].temporal_model, SLSTMTemporalSequenceModel)
 
 
-@pytest.mark.parametrize("variant", ["mat_ind__lstm", "mat_qcx__lstm"])
-def test_recurrent_mat_rollout_uses_independent_actor_and_critic_temporal_specs(variant: str) -> None:
+@pytest.mark.parametrize(("variant", "overrides"), RECURRENT_MAT_CASES)
+def test_recurrent_mat_rollout_uses_independent_actor_and_critic_temporal_specs(
+    variant: str, overrides: dict[str, str],
+) -> None:
     policy = make_policy(
-        variant, "5M-2L", use_nop=False,
+        variant, "5M-2L", use_nop=False, **overrides,
         rmat_temporal_model_config=[LSTMTemporalSequenceModelConfig(), LSTMTemporalSequenceModelConfig()],
         rmat_critic_temporal_model_cls=[SLSTMTemporalSequenceModel, LSTMTemporalSequenceModel],
         rmat_critic_temporal_model_config=[SLSTMTemporalSequenceModelConfig(), LSTMTemporalSequenceModelConfig()],
@@ -922,14 +944,17 @@ def test_recurrent_mat_rollout_uses_independent_actor_and_critic_temporal_specs(
     assert all(parameter.grad is None for parameter in policy.actor_encoder.parameters())
 
 
-@pytest.mark.parametrize("variant", ["mat_ind__lstm", "mat_qcx__lstm", "tmatd3"])
+@pytest.mark.parametrize(("variant", "overrides"), [
+    *RECURRENT_MAT_CASES, ("tmatd3", {"td3_recurrent_actor": True, "td3_recurrent_critic": True}),
+])
 @pytest.mark.parametrize("scale", [None, DEFAULT_MODEL_SCALE])
-def test_recurrent_critics_inherit_shared_temporal_defaults(variant: str, scale: str | None) -> None:
+def test_recurrent_critics_inherit_shared_temporal_defaults(
+    variant: str, overrides: dict[str, str | bool], scale: str | None,
+) -> None:
     shared_config = LSTMTemporalSequenceModelConfig(bias=True)
-    options = {"td3_recurrent_actor": True, "td3_recurrent_critic": True} if variant == "tmatd3" else {}
     with torch.device("meta"):
         policy = make_policy(
-            variant, scale, use_nop=False, rmat_temporal_model_config=shared_config, **options,
+            variant, scale, use_nop=False, rmat_temporal_model_config=shared_config, **overrides,
         )
     critic_encoder = policy.critic.encoder if variant == "tmatd3" else policy.critic_encoder
     actor_encoder = policy.actor.encoder if variant == "tmatd3" else policy.actor_encoder
@@ -972,7 +997,8 @@ def test_tmasac_qcx_actor_head_produces_actions_at_every_scale(variant: str, sca
 def test_mat_v_critics_and_decoder_dimensions(scale: str) -> None:
     with torch.device("meta"):
         policies = [
-            make_policy(name, scale, use_nop=False) for name in ("mat_ind", "mat_qcx", "mat_ind__lstm", "mat_qcx__lstm")
+            make_policy(name, scale, use_nop=False, **overrides)
+            for name, overrides in (("mat_ind", {}), ("mat_qcx", {}), *RECURRENT_MAT_CASES)
         ]
     assert all(policy.config.critic_config == policies[0].config.critic_config for policy in policies)
     assert policies[0].config.actor_head_hidden_dims == policies[2].config.actor_head_hidden_dims
@@ -993,9 +1019,9 @@ def test_mat_v_critics_and_decoder_dimensions(scale: str) -> None:
 def test_mat_heads_use_identical_encoders_and_matched_non_attention_budgets(
     scale: str, recurrent: bool, wall_easy_actor_shape: None,
 ) -> None:
-    variants = ("mat_ind__lstm", "mat_qcx__lstm") if recurrent else ("mat_ind", "mat_orig")
+    cases = RECURRENT_MAT_CASES if recurrent else (("mat_ind", {}), ("mat_orig", {}))
     with torch.device("meta"):
-        policies = [make_policy(variant, scale, n_agents=5, use_nop=False) for variant in variants]
+        policies = [make_policy(name, scale, n_agents=5, use_nop=False, **overrides) for name, overrides in cases]
     reference = policies[0]
     reference_shapes = {name: parameter.shape for name, parameter in reference.actor_encoder.named_parameters()}
     head_counts = []
@@ -1191,17 +1217,19 @@ def test_ten_million_nop_balances_wider_attention_and_expanding_mlp(variant: str
 
 
 @pytest.mark.parametrize("scale", list_model_scales())
-@pytest.mark.parametrize("variant", [
-    "mappo__deepset_critic", "mat_ind", "mat_qcx", "mat_dec", "mat_ind__lstm", "mat_qcx__lstm",
-    "maddpg__deepset_critic", "matd3__deepset_critic", "masac__deepset_critic", "tmatd3", "tmasac", "tmasac__lstm",
+@pytest.mark.parametrize(("variant", "overrides"), [
+    ("mappo__deepset_critic", {}), ("mat_ind", {}), ("mat_qcx", {}), ("mat_dec", {}), *RECURRENT_MAT_CASES,
+    ("maddpg__deepset_critic", {}), ("matd3__deepset_critic", {}), ("masac__deepset_critic", {}),
+    ("tmatd3", {}), ("tmasac", {}), ("tmasac__lstm", {}),
 ])
 @pytest.mark.parametrize("custom", [False, True])
-def test_deepset_presets_use_family_defaults_and_honor_overrides(
-    scale: str, variant: str, custom: bool,
+def test_deepset_policies_use_family_defaults_and_honor_overrides(
+    scale: str, variant: str, overrides: dict[str, str], custom: bool,
 ) -> None:
     settings = {"num_layers": 3, "local_update": "linear", "normalize": False, "hidden_dims": [64]}
+    options = {**overrides, "deepset_interaction_config": settings} if custom else overrides
     with torch.device("meta"):
-        policy = make_policy(variant, scale, **({"deepset_interaction_config": settings} if custom else {}))
+        policy = make_policy(variant, scale, **options)
     critics = [module for module in policy.modules() if isinstance(module, DeepSet)]
     assert critics
     expected = DeepSetInteractionConfig(**settings) if custom else DeepSetInteractionConfig()
@@ -1268,27 +1296,35 @@ def test_small_nop_retains_projection_and_prediction_capacity():
 
 @pytest.mark.integration
 @pytest.mark.parametrize(
-    ("variant", "scale"),
+    ("variant", "scale", "overrides"),
     [
-        (variant, DEFAULT_MODEL_SCALE)
+        (variant, DEFAULT_MODEL_SCALE, {})
         for variant in [
-            "ppo", "mappo__deepset_critic", "mat_orig", "mat_ind", "mat_dec", "mat_qcx", "mat_ind__lstm",
-            "mat_qcx__lstm", "tmasac__slstm", "tmasac__lstm", "mappo__shared", "mat_ind__shared", "mat_qcx__shared",
+            "ppo", "mappo__deepset_critic", "mat_orig", "mat_ind", "mat_dec", "mat_qcx",
+            "tmasac__slstm", "tmasac__lstm", "mappo__shared", "mat_ind__shared", "mat_qcx__shared",
             "tmasac__shared",
         ]
     ]
     + [
-        (variant, scale)
+        (variant, scale, {})
         for scale in list_model_scales()
         if scale != DEFAULT_MODEL_SCALE
-        for variant in ("mappo__deepset_critic", "mat_qcx__lstm", "tmasac__slstm", "tmasac__lstm")
+        for variant in ("mappo__deepset_critic", "tmasac__slstm", "tmasac__lstm")
+    ]
+    + [
+        (variant, scale, overrides)
+        for variant, overrides in RECURRENT_MAT_CASES
+        for scale in list_model_scales()
+        if variant == "mat_qcx" or scale == DEFAULT_MODEL_SCALE
     ],
 )
-def test_scaled_auxiliary_training_and_checkpoint_restore(variant: str, tmp_path: Path, scale: str) -> None:
+def test_scaled_auxiliary_training_and_checkpoint_restore(
+    variant: str, tmp_path: Path, scale: str, overrides: dict[str, str],
+) -> None:
     from swarmbots.learn import make_training
     from swarmbots.learn.exponential_moving_average import ExponentialMovingAverage
 
-    options, _ = _variant_options(variant, model_scale=scale)
+    options, _ = _variant_options(variant, model_scale=scale, policy_kwargs=overrides)
     if _is_off_policy_variant(options["policy_variant"]):
         algorithm_kwargs = {
             "learning_starts": 0,
@@ -1309,7 +1345,7 @@ def test_scaled_auxiliary_training_and_checkpoint_restore(variant: str, tmp_path
         rollout_steps_per_env=4,
         scenario_kwargs={"compile_reward_kernel": False, "reset_settle_time": 0},
         env_kwargs={"compile_tensor_operations": False},
-        policy_kwargs={"rmat_experimental_compile_lstm": False},
+        policy_kwargs={"rmat_experimental_compile_lstm": False, **overrides},
         algorithm_kwargs=algorithm_kwargs,
     )
     trainer = make_training("SwarmBots-WallEasy-v0", variant, **kwargs)

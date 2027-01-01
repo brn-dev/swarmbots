@@ -43,7 +43,7 @@ At a given scale and depth, token-based methods share actor and critic feature w
 | 10M-4L | 264 | 4 | `[536,536]` | 776 | 192 | 600 | 696 |
 | 10M-5L | 240 | 5 | `[472,472]` | 856 | 192 | 628 | 724 |
 
-MAPPO, MAT-DEC and decentralized off-policy actors use the same local encoder blocks. The standard FF widths in the table also apply to MAT-IND, Original MAT and recurrent MAT. The next table gives the widths for feed-forward MAT-QCX and the private critics of the shared presets.
+MAPPO, MAT-DEC and decentralized off-policy actors use the same local encoder blocks. The standard FF widths in the table also apply to MAT-IND and Original MAT. The next table gives the widths for MAT-QCX and the private critics of the shared presets.
 
 MAT-IND, MAT-DEC, MAPPO and independent SAC, TD3 and DDPG actors use the same per-agent [residual MLP](../../swarmbots/learn/nn_components/residual_mlp.py) head. The head computes `x = x + Linear2(GELU(Linear1(LayerNorm(x))))`. The residual stream has width D and the branch follows `D -> H -> D`. A final LayerNorm feeds the action distribution or readout. The head applies no activation after the addition and has no separate branch for context or encoder memory.
 
@@ -110,24 +110,24 @@ Explicit off-policy encoder and head configurations retain these controls. Fixed
 
 ## Recurrence
 
-Recurrent MAT-IND and TMASAC add memory, temporal adapters and normalization to their feed-forward architectures. The fixed `mat_qcx__lstm` layout uses the standard MAT encoder and one decoder block. A comparison with feed-forward MAT-QCX therefore also varies encoder FF widths and decoder depth. The custom-width TMASAC configuration allows explicit MLP layouts between modules.
+Recurrent TMASAC adds memory, temporal adapters and normalization to the actor. Its feed-forward critic receives a projection of the detached actor state. Custom-width TMASAC also supports MLPs between modules.
 
-Recurrent MAT adds memory to both the actor and critic encoders. In the default recurrent TMASAC configuration, only the actor has memory. Its detached state supplies an additional input to the feed-forward critic. Even with the same recurrent cell type, the methods differ in where they store history and how the critic accesses it.
+The table lists the memory width per layer for the recurrent TMASAC actors and the optional recurrent TD3 critic.
 
-| Layout | MAT actor LSTM memory | TMASAC LSTM memory | TMASAC sLSTM memory |
+| Layout | TD3 critic memory | TMASAC LSTM memory | TMASAC sLSTM memory |
 | --- | ---: | ---: | ---: |
-| 2.5M | 176 | 136 | 224 |
-| 5M-2L | 208 | 168 | 264 |
-| 5M-3L | 168 | 136 | 224 |
-| 10M-3L | 280 | 184 | 288 |
-| 10M-4L | 248 | 160 | 256 |
-| 10M-5L | 216 | 144 | 232 |
+| 2.5M | 192 | 136 | 224 |
+| 5M-2L | 256 | 168 | 264 |
+| 5M-3L | 208 | 136 | 224 |
+| 10M-3L | 256 | 184 | 288 |
+| 10M-4L | 220 | 160 | 256 |
+| 10M-5L | 196 | 144 | 232 |
 
-TMASAC uses narrower dense LSTM memory than headwise sLSTM memory. With these widths, the two models’ main-policy parameter counts agree within 0.5% on WallEasy. Memory widths vary in multiples of eight. Temporal projections and the adapters that pass detached state to the critic match the selected memory width.
+TMASAC uses narrower dense LSTM memory than headwise sLSTM memory. With these widths, the two models’ main-policy parameter counts agree within 0.5% on WallEasy. Both TMASAC actor memory widths are multiples of eight at every scale. Temporal projections and the adapters that pass detached state to the critic match the selected memory width.
 
 Per-layer memory settings follow encoder depth. Fixed layouts give the actor and critic the same encoder depth, while custom layouts can specify different depths.
 
-The optional recurrent TD3 critic uses the same memory width per layer as the recurrent MAT critic. In table order, the widths are 192, 256, 208, 256, 220 and 196. Adding memory leaves the critic backbone and Q heads unchanged. Different placements of memory can add different numbers of parameters, so these comparisons measure the effects of the complete methods.
+Adding memory to the TD3 critic leaves the critic backbone and Q heads unchanged. Different placements of memory can add different numbers of parameters, so these comparisons measure the effects of the complete methods.
 
 ## Comparability limits
 
@@ -179,7 +179,7 @@ Setting `use_nop=False` leaves the main-policy dimensions unchanged. Enabling NO
 
 `list_variants()` lists the core presets. `list_variants(include_hidden=True)` also lists two NOP controls (`mat_qcx__no_nop`, `tmasac__no_nop`) and the three gated Deep Set presets. The [available-variant reference](../learning.md#select-a-variant-and-task) describes the baseline families.
 
-Preset modifiers follow a double underscore, as in `mat_qcx__lstm` and `matd3__deepset_critic`. Training, recording, and inspection accept the same names.
+Preset modifiers follow a double underscore, as in `tmasac__lstm` and `matd3__deepset_critic`. Training, recording, and inspection accept the same names.
 
 Checkpoints record the resolved actor and critic configurations and the layout version. Loading requires the current checkpoint format and a matching task, distribution, NOP configuration, architecture and observation layout. Resuming an earlier feed-forward MAT-QCX run requires its original code revision. Initializing the full actor before the critic changes optimizer parameter order even with custom widths.
 
@@ -238,8 +238,6 @@ Off-policy presets share the optimization, replay and NOP defaults in the [train
 With the default 1,024 environments, feed-forward learners switch from random exploration to the policy once replay contains at least 10,000 transitions. Recurrent presets collect random actions for at least one full burn-in and learning sequence per environment. The default 96 vector steps cover 98,304 transitions.
 
 Collection proceeds in rollout batches, and recurrent updates require a segment with a stored initial state. A controlled comparison sets the same explicit `learning_starts` for both methods and records when the first update occurs and how many updates each method performs.
-
-For recurrent MAT, the default four-step on-policy rollout also sets the sequence length for truncated backpropagation through time (TBPTT). Hidden state persists across rollouts, but gradients propagate only through the current rollout. There is no separate burn-in stage. Evaluating longer memory horizons requires an explicit choice of rollout length because the default limits gradient propagation to four steps.
 
 Even at the same three-step NOP horizon, the number of prediction targets can vary. Before episode boundaries shorten the windows, a four-step PPO rollout contains `4 + 3 + 2 = 9` valid future targets. Longer PPO rollouts reduce truncation at rollout boundaries. Recurrent replay scores complete prediction windows within the learning segment. When critic features already include the executed action, NOP skips the first transition of its auxiliary model.
 

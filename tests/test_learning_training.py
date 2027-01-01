@@ -80,7 +80,10 @@ def _scenario_kwargs() -> dict[str, Any]:
     }
 
 
-def _training_kwargs() -> dict[str, Any]:
+def _training_kwargs(*, policy_variant: str | None = None) -> dict[str, Any]:
+    policy_kwargs: dict[str, Any] = {"enc_d_model": 32, "dec_d_model": 16}
+    if policy_variant is not None:
+        policy_kwargs["policy_variant"] = policy_variant
     return {
         "model_scale": None,  # Exercise explicit architecture overrides in these tests.
         "num_envs": 2,
@@ -89,7 +92,7 @@ def _training_kwargs() -> dict[str, Any]:
         "scenario_kwargs": _scenario_kwargs(),
         # Exercise autoresets in short rollouts while retaining a valid recurrent episode limit.
         "env_kwargs": {"compile_tensor_operations": False, "first_episode_length": 4},
-        "policy_kwargs": {"enc_d_model": 32, "dec_d_model": 16},
+        "policy_kwargs": policy_kwargs,
     }
 
 
@@ -184,22 +187,23 @@ def test_on_policy_presets_share_component_learning_rates_unless_explicitly_over
 
 @pytest.mark.integration
 @pytest.mark.parametrize("sampler_option", [{}, {"sampler_config": None}], ids=["omitted", "none"])
-@pytest.mark.parametrize(("variant", "use_nop", "requested_steps", "expected_vector_steps"), [
-    ("mat_ind", False, 3, 2),
-    ("mat_ind", True, 3, 2),
-    ("mat_ind__lstm", True, 11, 6),
+@pytest.mark.parametrize(("recurrent", "use_nop", "requested_steps", "expected_vector_steps"), [
+    (False, False, 3, 2),
+    (False, True, 3, 2),
+    (True, True, 11, 6),
 ])
 def test_ppo_rollout_override_sizes_the_full_batch_and_sequence(
-    variant: str, use_nop: bool, requested_steps: int, expected_vector_steps: int, sampler_option: dict[str, None],
+    recurrent: bool, use_nop: bool, requested_steps: int, expected_vector_steps: int, sampler_option: dict[str, None],
 ) -> None:
+    kwargs = _training_kwargs(policy_variant="mat_ind__lstm" if recurrent else None)
     algorithm = make_training(
-        "SwarmBots-WallEasy-v0", variant, **_training_kwargs(), use_nop=use_nop,
+        "SwarmBots-WallEasy-v0", "mat_ind", **kwargs, use_nop=use_nop,
         rollout_steps_per_env=4,
         algorithm_kwargs={"rollout_mode": StepsRolloutMode(requested_steps), "n_epochs": 1, **sampler_option},
     )
     try:
         env_count = algorithm.env.action_space.n_envs
-        if variant == "mat_ind__lstm":
+        if recurrent:
             assert algorithm.sampler_config.sequence_length == expected_vector_steps
             assert algorithm.sampler_config.batch_size == env_count
         else:
@@ -239,14 +243,19 @@ def test_explicit_ppo_sampler_controls_minibatches_with_a_rollout_override() -> 
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize("variant", ["ppo", "mat_qcx", "mat_ind__lstm", "tmasac", "tmatd3"])
+@pytest.mark.parametrize(("variant", "policy_variant"), [
+    ("ppo", None), ("mat_qcx", None), ("mat_ind", "mat_ind__lstm"), ("tmasac", None), ("tmatd3", None),
+])
 @pytest.mark.parametrize("gamma", [None, 0.995])
-def test_reward_normalization_uses_learner_discount(variant: str, gamma: float | None) -> None:
+def test_reward_normalization_uses_learner_discount(
+    variant: str, policy_variant: str | None, gamma: float | None,
+) -> None:
     options: dict[str, Any] = {"batch_size": 2} if variant in OFF_POLICY_VARIANTS else {"use_popart": False}
     if gamma is not None:
         options["gamma"] = gamma
     algorithm = make_training(
-        "SwarmBots-WallEasy-v0", variant, **_training_kwargs(), use_nop=False, algorithm_kwargs=options,
+        "SwarmBots-WallEasy-v0", variant, **_training_kwargs(policy_variant=policy_variant),
+        use_nop=False, algorithm_kwargs=options,
     )
     try:
         expected_gamma = 0.99 if gamma is None else gamma
@@ -554,8 +563,6 @@ def test_variants_expose_only_canonical_architectures_and_ablations() -> None:
         "mat_ind",
         "mat_qcx",
         "mat_dec",
-        "mat_ind__lstm",
-        "mat_qcx__lstm",
         "tmasac",
         "tmasac__shared",
         "tmasac_dec",
@@ -574,8 +581,6 @@ def test_variants_expose_only_canonical_architectures_and_ablations() -> None:
         "mat_ind",
         "mat_dec",
         "mat_qcx",
-        "mat_ind__lstm",
-        "mat_qcx__lstm",
         "maddpg__deepset_critic",
         "matd3__deepset_critic",
         "masac__deepset_critic",
@@ -799,7 +804,9 @@ def test_td3_split_actor_ff_override_preserves_full_critic_ff(variant: str, recu
 def test_recurrent_mat_preserves_base_feedforward_networks_and_critic_heads(variant: str) -> None:
     settings = {"mat_add_agent_embeddings": False}
     baseline = _small_policy(variant, policy_kwargs=settings)
-    recurrent = _small_policy(variant + "__lstm", policy_kwargs=settings)
+    recurrent = _small_policy(variant, policy_kwargs={**settings, "policy_variant": f"{variant}__lstm"})
+    assert baseline.initial_temporal_state(2, 3, device=torch.device("cpu"), dtype=torch.float32) is None
+    assert recurrent.initial_temporal_state(2, 3, device=torch.device("cpu"), dtype=torch.float32) is not None
     expected_shapes = {name: parameter.shape for name, parameter in baseline.critic.named_parameters()}
     assert {name: parameter.shape for name, parameter in recurrent.critic.named_parameters()} == expected_shapes
     for baseline_layer, recurrent_layer in zip(baseline.actor_encoder.layers, recurrent.actor_encoder.layers, strict=True):
@@ -1249,33 +1256,35 @@ def test_mappo_deepset_critic_trains_and_restores_matching_checkpoints(
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize("variant", [
-    "mat_ind",
-    "mat_qcx",
-    "mat_dec",
-    "mat_ind__lstm",
-    "mat_qcx__lstm",
-    "tmasac",
-    "tmasac_dec",
-    "tmasac__slstm",
-    "tmasac__lstm",
-    "tmatd3",
-    "tmatd3_dec",
-    "maddpg__deepset_critic",
-    "matd3__deepset_critic",
-    "masac__deepset_critic",
-    "maddpg__gated_deepset_critic",
-    "matd3__gated_deepset_critic",
-    "masac__gated_deepset_critic",
+@pytest.mark.parametrize(("variant", "policy_variant"), [
+    ("mat_ind", None),
+    ("mat_qcx", None),
+    ("mat_dec", None),
+    ("mat_ind", "mat_ind__lstm"),
+    ("mat_qcx", "mat_qcx__lstm"),
+    ("tmasac", None),
+    ("tmasac_dec", None),
+    ("tmasac__slstm", None),
+    ("tmasac__lstm", None),
+    ("tmatd3", None),
+    ("tmatd3_dec", None),
+    ("maddpg__deepset_critic", None),
+    ("matd3__deepset_critic", None),
+    ("masac__deepset_critic", None),
+    ("maddpg__gated_deepset_critic", None),
+    ("matd3__gated_deepset_critic", None),
+    ("masac__gated_deepset_critic", None),
 ])
-def test_joint_observation_embedding_trains_and_restores_existing_presets(variant: str, tmp_path: Path) -> None:
-    kwargs = _training_kwargs()
+def test_joint_observation_embedding_trains_and_restores_existing_presets(
+    variant: str, policy_variant: str | None, tmp_path: Path,
+) -> None:
+    kwargs = _training_kwargs(policy_variant=policy_variant)
     kwargs["policy_kwargs"].update(
         mat_joint_obs_embedding=True, rmat_actor_d_model=32, rmat_experimental_compile_lstm=False,
         baseline_critic_hidden_dims=(32, 32), baseline_critic_element_hidden_dims=(32, 32),
         transition_model_d_model=16, transition_model_nhead=2,
     )
-    policy_options, _ = _variant_options(variant)
+    policy_options, _ = _variant_options(variant, policy_kwargs=kwargs["policy_kwargs"])
     if _is_off_policy_variant(policy_options["policy_variant"]):
         kwargs["algorithm_kwargs"] = {
             "learning_starts": 0, "batch_size": 2, "buffer_capacity_per_env": 16,
@@ -1531,9 +1540,13 @@ def test_ppo_learning_rate_controller_uses_the_selected_kl_target(target_kl: flo
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize("variant", ["mat_ind__lstm", "tmasac__slstm", "tmasac__lstm"])
-def test_benchmark_adapter_resets_memory_for_the_selected_lanes(variant: str) -> None:
-    algorithm = make_training("SwarmBots-WallEasy-v0", variant, rollout_steps_per_env=64, **_training_kwargs())
+@pytest.mark.parametrize(("variant", "policy_variant"), [
+    ("mat_ind", "mat_ind__lstm"), ("tmasac__slstm", None), ("tmasac__lstm", None),
+])
+def test_benchmark_adapter_resets_memory_for_the_selected_lanes(variant: str, policy_variant: str | None) -> None:
+    algorithm = make_training(
+        "SwarmBots-WallEasy-v0", variant, rollout_steps_per_env=64, **_training_kwargs(policy_variant=policy_variant),
+    )
     try:
         observations, _ = algorithm.env.unwrapped.reset(seed=17)
         adapter = as_benchmark_policy(algorithm)
@@ -1615,10 +1628,14 @@ def test_conflicting_value_normalization_options_fail_before_creating_an_environ
         )
 
 
-def test_unknown_variant_fails_before_constructing_an_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("variant", ["typo", "mat_ind__lstm", "mat_qcx__lstm"])
+def test_unknown_variant_fails_before_constructing_an_environment(
+    monkeypatch: pytest.MonkeyPatch, variant: str,
+) -> None:
     def unexpected_environment(*args: Any, **kwargs: Any) -> None:
         raise AssertionError("Should not create an environment for an unknown variant")
 
     monkeypatch.setattr("swarmbots.learn.training.make_env", unexpected_environment)
+    assert variant not in list_variants(include_hidden=True)
     with pytest.raises(ValueError, match="Unknown learning variant"):
-        make_training("SwarmBots-WallEasy-v0", "typo")
+        make_training("SwarmBots-WallEasy-v0", variant)

@@ -25,13 +25,20 @@ from tests.test_learning_training import _small_policy
 from tests.test_same_step_pipeline import _AgentMaskRolloutEnv, _ConstantValuePolicy, _make_scripted_env
 
 
-@pytest.mark.parametrize("variant", [
-    "ppo", "mappo__deepset_critic", "mat_orig", "mat_ind", "mat_dec", "mat_qcx", "mat_ind__lstm", "mat_qcx__lstm",
-    "mappo__shared", "mat_ind__shared", "mat_qcx__shared",
+@pytest.mark.parametrize(("variant", "policy_variant"), [
+    ("ppo", None), ("mappo__deepset_critic", None), ("mat_orig", None),
+    ("mat_ind", None), ("mat_dec", None), ("mat_qcx", None),
+    ("mat_ind", "mat_ind__lstm"), ("mat_qcx", "mat_qcx__lstm"),
+    ("mappo__shared", None), ("mat_ind__shared", None), ("mat_qcx__shared", None),
 ])
-def test_ppo_ignores_missing_actions_in_inactive_agent_and_time_slots(variant: str) -> None:
+def test_ppo_ignores_missing_actions_in_inactive_agent_and_time_slots(
+    variant: str, policy_variant: str | None,
+) -> None:
     torch.manual_seed(219)
-    actor = _small_policy(variant, policy_kwargs={"mat_add_agent_embeddings": False})
+    policy_kwargs: dict[str, Any] = {"mat_add_agent_embeddings": False}
+    if policy_variant is not None:
+        policy_kwargs["policy_variant"] = policy_variant
+    actor = _small_policy(variant, policy_kwargs=policy_kwargs)
     policy = NextObsPredWrapper(actor, world_model_config=NOPWorldModelConfig(
         n_agents=3, local_latent_dim=actor.nop_latent_dim, action_dim=3,
         d_model_transition_model=12, nhead_transition_model=2, num_layers_transition_model=1,

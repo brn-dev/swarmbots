@@ -43,7 +43,6 @@ print(list_variants())
 | `mat_qcx` | PPO with the query/context autoregressive MAT decoder |
 | `mappo__shared` | Per-agent MAPPO encoder shared with a centralized Deep Set critic and the prediction model |
 | `mat_ind__shared`, `mat_qcx__shared` | Shared public attention encoder with independent or autoregressive action generation |
-| `mat_ind__lstm`, `mat_qcx__lstm` | MAT policies with LSTM memory |
 | `maddpg__deepset_critic` | DDPG with a shared per-agent actor and a Deep Set critic |
 | `matd3__deepset_critic` | TD3 with a shared per-agent actor and Deep Set critics |
 | `masac__deepset_critic` | SAC with a shared per-agent actor and Deep Set critics |
@@ -74,7 +73,7 @@ The joint policy describes how the actor selects one action vector per active ro
 
 For example, MAT-IND and MAT-QCX both use observations from the whole swarm. With those observations fixed, changing the first sampled action leaves the second robot's distribution unchanged in MAT-IND. In MAT-QCX, the first action enters the decoder for the second robot and can change that distribution. The simulator applies all actions together in both cases.
 
-The table describes the preset defaults. Recurrent actors also condition on their memory from earlier steps. Sharing an encoder with the critic does not give the actor access to privileged observations or change the factorization. The [training losses](#training-losses) specify how each learner combines contributions from the robots.
+The table describes the preset defaults. Recurrent TMASAC actors also condition on their memory from earlier steps. Sharing an encoder with the critic does not give the actor access to privileged observations or change the factorization. The [training losses](#training-losses) specify how each learner combines contributions from the robots.
 
 ## Training losses
 
@@ -176,7 +175,7 @@ Learner options differ across PPO, SAC, and TD3. The [recurrent TD3 example](../
 
 PPO presets collect four vector steps per rollout by default. To specify a total transition count across all worlds, import `StepsRolloutMode` from `swarmbots.learn.algos.ppo.ppo` and pass `algorithm_kwargs={"rollout_mode": StepsRolloutMode(n)}`. Collection rounds the requested `n` transitions up to a whole vector step.
 
-With `sampler_config=None`, the default feed-forward minibatch covers the entire rollout. The default recurrent sequence covers the steps collected in a single world. An explicit sampler configuration takes precedence.
+With `sampler_config=None`, each PPO minibatch covers the entire rollout. An explicit sampler configuration takes precedence.
 
 Off-policy learners target 1,024 learning positions per batch by default, independent of the number of environments and the rollout length. Feed-forward learners sample 1,024 transitions. Recurrent learners divide the budget by the effective `learning_steps` and round up to at least one whole sequence. The default 64-step learning horizon therefore yields 16 sequences per update.
 
@@ -234,21 +233,17 @@ By default, the gated Deep Set presets apply gates to the critic encoder and lea
 
 ### Recurrent layer settings
 
-For custom recurrent MAT-IND and MAT-QCX models, `rmat_actor_d_model` sets actor width independently of the critic. `rmat_actor_transformer_ff_config` and `rmat_actor_inter_module_mlp` configure the actor's feed-forward layers.
+For custom recurrent TMASAC and TD3 actors, `rmat_actor_d_model` sets the actor width independently of the critic. `rmat_actor_transformer_ff_config` and `rmat_actor_inter_module_mlp` configure the actor's feed-forward layers.
 
-In `policy_kwargs`, the options `rmat_temporal_model_cls` and `rmat_temporal_model_config` set shared defaults for the temporal layers. Recurrent MAT and TD3 critics can override these defaults independently with `rmat_critic_temporal_model_cls` and `rmat_critic_temporal_model_config`. Each omitted critic option inherits the corresponding shared setting. A single class or configuration applies to every layer. A sequence of per-layer settings must match the encoder's resolved depth.
+In `policy_kwargs`, the options `rmat_temporal_model_cls` and `rmat_temporal_model_config` set shared defaults for the temporal layers. Recurrent TD3 critics can override these defaults independently with `rmat_critic_temporal_model_cls` and `rmat_critic_temporal_model_config`. Each omitted critic option inherits the corresponding shared setting. A single class or configuration applies to every layer. A sequence of per-layer settings must match the encoder's resolved depth.
 
-Fixed-scale MAT actors and critics have matching depths. At `5M-2L`, both have two recurrent layers. The example below specifies a separate configuration for each layer of each network.
+The following settings specify a separate configuration for each of the two actor layers in `tmasac__lstm` at `5M-2L`.
 
 ```python
 from swarmbots.learn.algos.r_mat.temporal_sequence_model import LSTMTemporalSequenceModelConfig
 
 policy_kwargs = {
     "rmat_temporal_model_config": [
-        LSTMTemporalSequenceModelConfig(),
-        LSTMTemporalSequenceModelConfig(),
-    ],
-    "rmat_critic_temporal_model_config": [
         LSTMTemporalSequenceModelConfig(),
         LSTMTemporalSequenceModelConfig(),
     ],
@@ -326,7 +321,7 @@ Loading requires the current checkpoint format and matching model settings. Chec
 
 Three changes in `0.1.0a5` affect continuation of earlier runs.
 
-- **Feed-forward MAT-QCX.** Earlier runs require the original code revision. Fixed scales now use two decoder blocks and narrower encoder feed-forward layers. Even at custom widths, building the actor before the critic changes the optimizer's parameter order. Recurrent MAT-QCX retains its one-block decoder and parameter order.
+- **Feed-forward MAT-QCX.** Earlier runs require the original code revision. Fixed scales now use two decoder blocks and narrower encoder feed-forward layers. Even at custom widths, building the actor before the critic changes the optimizer's parameter order.
 - **Wall tasks with climb rewards.** A new [per-unit climb flag](scenarios.md#observation-contract) adds a privileged critic input. Checkpoints trained with the previous observation layout require the original task and critic layout.
 - **Discount.** The trainer retains the discount set at construction when loading a checkpoint. For compatible runs that used the previous default of `0.995`, `algorithm_kwargs={"gamma": 0.995}` restores that setting in `train` or `make_training`.
 

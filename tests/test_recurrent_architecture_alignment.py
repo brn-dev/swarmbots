@@ -41,22 +41,14 @@ def _assert_additive_recurrent_encoder(baseline: nn.Module, recurrent: RMATEncod
 def test_recurrent_td3_critics_share_mat_memory_allocation(variant: str, scale: str) -> None:
     with torch.device("meta"):
         td3 = make_policy(variant, scale, use_nop=False, td3_recurrent_actor=True, td3_recurrent_critic=True)
-        mat = make_policy("mat_ind__lstm", scale, use_nop=False)
+        mat = make_policy("mat_ind", scale, policy_variant="mat_ind__lstm", use_nop=False)
     assert td3.critic.encoder.config.temporal_hidden_dim == mat.critic_encoder.config.temporal_hidden_dim
     assert _parameter_shapes(td3.critic.encoder.layers) == _parameter_shapes(mat.critic_encoder.layers)
 
 
 @pytest.mark.parametrize("scale", [None, *list_model_scales()])
-@pytest.mark.parametrize(
-    ("baseline_variant", "recurrent_variant"),
-    [
-        ("mat_ind", "mat_ind__lstm"),
-        ("mat_qcx", "mat_qcx__lstm"),
-    ],
-)
-def test_recurrent_presets_add_memory_to_the_original_backbone(
-    scale: str | None, baseline_variant: str, recurrent_variant: str,
-) -> None:
+@pytest.mark.parametrize("baseline_variant", ["mat_ind", "mat_qcx"])
+def test_recurrent_mat_adds_memory_to_the_original_backbone(scale: str | None, baseline_variant: str) -> None:
     with torch.device("meta"):
         baseline = make_policy(baseline_variant, scale, use_nop=False)
         if scale is not None and baseline_variant == "mat_qcx":
@@ -68,7 +60,7 @@ def test_recurrent_presets_add_memory_to_the_original_backbone(
             baseline = type(baseline)(_make_env(), replace(
                 baseline.config, encoder_config=standard.config.encoder_config, decoder_config=decoder,
             ))
-        recurrent = make_policy(recurrent_variant, scale, use_nop=False)
+        recurrent = make_policy(baseline_variant, scale, policy_variant=f"{baseline_variant}__lstm", use_nop=False)
 
     for field in fields(MATEncoderConfig):
         assert getattr(recurrent.actor_encoder_config, field.name) == getattr(

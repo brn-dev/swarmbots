@@ -884,13 +884,15 @@ def test_checkpoint_recording_noise_overrides(
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize("variant", [
-    "mat_qcx", "mat_ind__lstm", "tmasac__slstm", "matd3__deepset_critic", "tmatd3",
-    "mappo__shared", "mat_ind__shared", "mat_qcx__shared",
+@pytest.mark.parametrize(("variant", "policy_variant"), [
+    ("mat_qcx", None), ("mat_ind", "mat_ind__lstm"), ("tmasac__slstm", None),
+    ("matd3__deepset_critic", None), ("tmatd3", None),
+    ("mappo__shared", None), ("mat_ind__shared", None), ("mat_qcx__shared", None),
 ])
 @pytest.mark.parametrize("autoreset_mode", [AutoresetMode.SAME_STEP, AutoresetMode.NEXT_STEP])
 def test_checkpoint_recording_restores_actor_and_normalization_and_writes_complete_episodes(
     variant: str,
+    policy_variant: str | None,
     autoreset_mode: AutoresetMode,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -901,6 +903,8 @@ def test_checkpoint_recording_restores_actor_and_normalization_and_writes_comple
     import swarmbots.mjw_env.mjw_live_recording as live_recording
 
     construction_options = checkpoint_construction_options
+    if policy_variant is not None:
+        construction_options["policy_kwargs"]["policy_variant"] = policy_variant
     trainer = make_training(
         "SwarmBots-WallEasy-v0", variant, num_envs=2,
         algorithm_kwargs=_checkpoint_algorithm_options(variant), **construction_options,

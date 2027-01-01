@@ -35,7 +35,7 @@ PolicyRow = Callable[[str, str], dict[str, Any]]
 SCALES = (DEFAULT_MODEL_SCALE, *(scale for scale in SCALE_LAYOUTS if scale != DEFAULT_MODEL_SCALE))
 SHARED_ON_POLICY = ("mappo__shared", "mat_ind__shared", "mat_qcx__shared")
 SHARED_PUBLIC = (*SHARED_ON_POLICY, "tmasac__shared")
-QCX_VARIANTS = ("mat_qcx", "mat_qcx__no_nop", "mat_qcx__shared", "mat_qcx__lstm")
+QCX_VARIANTS = ("mat_qcx", "mat_qcx__no_nop", "mat_qcx__shared")
 
 
 def policy_cases(*variants: str) -> list[Any]:
@@ -242,31 +242,44 @@ def test_all_core_diagrams_render_with_valid_dimensions_and_privilege_boundary(r
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize("row", policy_cases(
-    "mat_ind__lstm", "mat_qcx__lstm", "tmasac__lstm", "tmasac__slstm",
-), indirect=True)
+@pytest.mark.parametrize("row", policy_cases("tmasac__lstm", "tmasac__slstm"), indirect=True)
 def test_recurrent_encoders_distinguish_agent_attention_from_per_agent_memory(row: dict[str, Any]) -> None:
     diagram = build_diagram(row)
     nodes = {node.id: node for node in diagram.nodes}
-    config = configuration(row)
-    recurrent = {"actor_encoder"}
-    if row["variant"].startswith("mat_"):
-        recurrent.add("critic_encoder")
     loops = {edge.source: edge for edge in diagram.edges if edge.source == edge.target}
-    assert loops.keys() == recurrent
+    assert loops.keys() == {"actor_encoder"}
+    assert "per-agent state" in loops["actor_encoder"].label
     kind = "sLSTM" if row["variant"] == "tmasac__slstm" else "LSTM"
-    for name in recurrent:
-        assert "per-agent state" in loops[name].label
-        key = "encoder_config" if name == "actor_encoder" and "encoder_config" in config else name + "_config"
-        encoder = config[key]
-        operations = ["Self-attention across agents", f"Per-agent {kind} over time"]
-        if encoder["temporal_model_order"] == "temporal_first":
-            operations.reverse()
-        if encoder.get("inter_module_mlp"):
-            operations.insert(1, "inter FF / block:")
-        assert_line_order(nodes[name], "Encoder block ×", *operations, "FF / block:", "output:")
-    if "critic_encoder" not in recurrent:
-        assert not any("LSTM" in line for line in nodes["critic_encoder"].lines)
+    assert_line_order(
+        nodes["actor_encoder"], "Encoder block ×", "Self-attention across agents",
+        f"Per-agent {kind} over time", "FF / block:", "output:",
+    )
+    assert not any("LSTM" in line for line in nodes["critic_encoder"].lines)
+
+
+@pytest.mark.integration
+@pytest.mark.usefixtures("single_thread")
+@pytest.mark.parametrize("variant", ["mat_ind", "mat_qcx"])
+def test_recurrent_mat_override_shows_both_memory_paths(variant: str) -> None:
+    report = inspect_variants(
+        "SwarmBots-WallEasy-v0", (variant,), model_scale="2.5M",
+        policy_kwargs={"policy_variant": f"{variant}__lstm"},
+    )
+    assert not report["errors"]
+    row, = report["policies"]
+    diagram = build_diagram(row)
+    nodes = {node.id: node for node in diagram.nodes}
+    loops = {edge.source: edge for edge in diagram.edges if edge.source == edge.target}
+    assert loops.keys() == {"actor_encoder", "critic_encoder"}
+    for name, loop in loops.items():
+        assert "per-agent state" in loop.label
+        assert_line_order(
+            nodes[name], "Encoder block ×", "Self-attention across agents",
+            "Per-agent LSTM over time", "FF / block:", "output:",
+        )
+    if variant == "mat_qcx":
+        assert "Decoder block × 1" in nodes["actor"].lines
+        assert diagram.layout_version.endswith("-v1")
 
 
 @pytest.mark.integration
@@ -277,16 +290,15 @@ def test_qcx_diagram_includes_final_actor_projection_and_output_width(row: dict[
     config = configuration(row)["decoder_config"]
     assert any(line.startswith("actor head (once):") for line in actor.lines)
     assert actor.lines[-1] == f"output: N × {config['actor_head_hidden_dims'][-1]}"
-    expected_depth = 1 if row["variant"] == "mat_qcx__lstm" else 2
-    assert f"Decoder block × {expected_depth}" in actor.lines
-    assert diagram.layout_version.endswith("-v1" if row["variant"] == "mat_qcx__lstm" else "-v2")
+    assert "Decoder block × 2" in actor.lines
+    assert diagram.layout_version.endswith("-v2")
     assert diagram.layout_version in diagram.parameter_summary
     assert_line_order(actor, "final decoder LayerNorm", "actor head (once):", "output:")
     encoder_width = configuration(row)["encoder_config"]["d_model"]
     decoder_width = config["d_model"]
     assert f"memory Q: {decoder_width} → {decoder_width}; K/V: {encoder_width} → {decoder_width}" in actor.lines
     attention = row["processing"]["actor_decoder_attention_parameters"]
-    extra = attention // expected_depth
+    extra = attention // 2
     assert any(f"Decoder attention: {attention:,}" in note and f"{extra:,} fall outside" in note for note in diagram.notes)
 
 
@@ -424,7 +436,7 @@ def test_connections_and_labels_leave_components_unobstructed(row: dict[str, Any
 @pytest.mark.integration
 @pytest.mark.parametrize("row", policy_cases(
     "ppo", "mappo__deepset_critic", "mat_ind", "mat_dec", "mat_orig", "mat_qcx",
-    "mat_ind__lstm", "mat_qcx__lstm", "mat_qcx__no_nop", *SHARED_ON_POLICY,
+    "mat_qcx__no_nop", *SHARED_ON_POLICY,
 ), indirect=True)
 def test_on_policy_public_inputs_separate_actor_and_critic_branches(row: dict[str, Any]) -> None:
     diagram = build_diagram(row)
@@ -971,7 +983,7 @@ def test_diagrams_show_optional_input_encoders_and_token_norm_in_forward_order(
     report = inspect_variants(
         "SwarmBots-WallEasy-v0",
         ("maddpg__deepset_critic", "matd3__deepset_critic", "masac__deepset_critic",
-         "tmatd3", "tmasac", "mat_ind", "mat_ind__lstm"),
+         "tmatd3", "tmasac", "mat_ind"),
         model_scale="2.5M",
         policy_kwargs={
             "tmasac_separate_observation_action_encoders": True,
@@ -989,7 +1001,7 @@ def test_diagrams_show_optional_input_encoders_and_token_norm_in_forward_order(
             token_norm, = [line for line in node.content if isinstance(line, str) and line.startswith("token LayerNorm")]
             block = next(item for item in node.content if isinstance(item, ComponentBlock) and item.title == "Encoder block")
             assert token_norm not in block.lines
-        if row["variant"].startswith("mat_ind"):
+        if row["variant"] == "mat_ind":
             continue
         encoder = nodes["critic_encoder"]
         assert_line_order(

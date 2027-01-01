@@ -91,10 +91,16 @@ def test_off_policy_critic_communication_controls_preserve_seeded_actors(
         )
 
 
-@pytest.mark.parametrize("variant", ["mat_qcx", "mat_qcx__shared", "mat_qcx__lstm", "tmasac"])
+@pytest.mark.parametrize(("variant", "options"), [
+    ("mat_qcx", {}),
+    ("mat_qcx__shared", {}),
+    ("mat_qcx", {"policy_variant": "mat_qcx__lstm"}),
+    ("tmasac", {"tmasac_actor_head_kind": "qcx"}),
+])
 @pytest.mark.parametrize("normalize", [False, True])
-def test_qcx_context_normalization_override_reaches_actual_layers(variant: str, normalize: bool) -> None:
-    options = {"tmasac_actor_head_kind": "qcx"} if variant == "tmasac" else {}
+def test_qcx_context_normalization_override_reaches_actual_layers(
+    variant: str, options: dict[str, str], normalize: bool,
+) -> None:
     with torch.device("meta"):
         policy = make_policy(
             variant, use_nop=False, mat_normalization=MATNormalizationConfig(normalize_context_tokens=normalize),

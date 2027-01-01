@@ -33,8 +33,6 @@ VARIANT_CONFIGS: dict[str, LearningVariantConfig] = {
         "mat_dec",
         "mat_qcx",
         "mat_qcx__shared",
-        "mat_ind__lstm",
-        "mat_qcx__lstm",
     )
 }
 VARIANT_CONFIGS.update({

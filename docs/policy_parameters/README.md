@@ -48,7 +48,7 @@ Query, key, value and output projections count toward attention. Recurrent modul
 
 Scale names refer to feed-forward models. In `mappo__shared`, `mat_ind__shared`, `mat_qcx__shared` and `tmasac__shared`, inference uses both the private actor and the shared encoder. Their counts sum to the total for inference.
 
-Two architectural differences affect comparisons with recurrent models. Feed-forward MAT-QCX has two decoder blocks and narrower feed-forward layers in the encoder than the recurrent version, which has one decoder block. Fixed TMASAC layouts use different memory widths for LSTM and sLSTM to keep the total main-policy counts similar. The [comparability reference](model_scale.md#comparability-limits) identifies which components match across methods.
+Fixed TMASAC layouts use different memory widths for LSTM and sLSTM to keep the total main-policy counts similar. The [comparability reference](model_scale.md#comparability-limits) identifies which components match across methods.
 
 The inspector accepts `--include-hidden` to add the NOP controls and gated Deep Set presets. The option `--model-scale "5M-2L NOP1M"` selects a fixed layout, while `--model-scale custom` allows explicit widths. The flag `--no-nop` disables prediction. The options `--policy-kwargs`, `--scenario-kwargs` and `--env-kwargs` accept JSON settings for custom configurations.
 
